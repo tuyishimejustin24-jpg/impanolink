@@ -4,20 +4,30 @@ const express = require("express");
 const cors = require("cors");
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
-const { Pool } = require("pg");
+const mongoose = require("mongoose");
+const nodemailer = require("nodemailer");
+const User = require("./models/User");
+const Message = require("./models/Message");
+const Group = require("./models/Group");
+const GroupMessage = require("./models/GroupMessage");
+
 
 const app = express();
+
 const PORT = process.env.PORT || 5000;
+
+const transporter = nodemailer.createTransport({
+  service: "gmail",
+  auth: {
+    user: process.env.EMAIL_USER,
+    pass: process.env.EMAIL_PASS,
+  },
+});
 
 if (!process.env.JWT_SECRET) {
   console.error("JWT_SECRET is missing in .env");
   process.exit(1);
 }
-
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-});
-
 
 
 app.use(cors({
@@ -41,22 +51,28 @@ app.get("/", (req, res) => {
 
 app.get("/api/health", async (req, res) => {
   try {
-    await pool.query("SELECT 1");
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({
+        status: "error",
+        message: "MongoDB is not connected.",
+      });
+    }
 
     res.json({
       status: "success",
-      message: "ImpanoLink backend and database are working!",
+      message: "ImpanoLink backend and MongoDB are working!",
     });
   } catch (error) {
     console.error("Database connection error:", error.message);
+
     res.status(500).json({
       status: "error",
       message: "Database connection failed.",
     });
   }
-})
+ });
 app.post("/api/auth/register", async (req, res) => {
-  const { full_name, email, password, role } = req.body;
+    const { full_name, email, password, role } = req.body;
 
   if (
     typeof full_name !== "string" ||
@@ -100,12 +116,11 @@ app.post("/api/auth/register", async (req, res) => {
   }
 
   try {
-    const existingUser = await pool.query(
-      "SELECT id FROM users WHERE email = $1",
-      [normalizedEmail]
-    );
+    const existingUser = await User.findOne({
+      email: normalizedEmail,
+    });
 
-    if (existingUser.rows.length > 0) {
+    if (existingUser) {
       return res.status(409).json({
         error: "An account with this email already exists.",
       });
@@ -113,28 +128,32 @@ app.post("/api/auth/register", async (req, res) => {
 
     const passwordHash = await bcrypt.hash(password, 12);
 
-    const result = await pool.query(
-      `INSERT INTO users (full_name, email, password_hash, role)
-       VALUES ($1, $2, $3, $4)
-       RETURNING id, full_name, email, role, created_at`,
-      [name, normalizedEmail, passwordHash, role]
-    );
-
-    const user = result.rows[0];
+    const user = await User.create({
+      full_name: name,
+      email: normalizedEmail,
+      password_hash: passwordHash,
+      role,
+    });
 
     const token = jwt.sign(
-      { id: user.id, role: user.role },
+      { id: user._id.toString(), role: user.role },
       process.env.JWT_SECRET,
       { expiresIn: "1d" }
     );
 
     return res.status(201).json({
       message: "Account created successfully!",
-      user,
+      user: {
+        id: user._id.toString(),
+        full_name: user.full_name,
+        email: user.email,
+        role: user.role,
+        created_at: user.created_at,
+      },
       token,
     });
   } catch (error) {
-    if (error.code === "23505") {
+    if (error.code === 11000) {
       return res.status(409).json({
         error: "An account with this email already exists.",
       });
@@ -147,10 +166,9 @@ app.post("/api/auth/register", async (req, res) => {
     });
   }
 });
-
-// LOGIN
+// // LOGIN
 app.post("/api/auth/login", async (req, res) => {
-  const { email, password } = req.body;
+const { email, password } = req.body;
 
   if (
     typeof email !== "string" ||
@@ -164,14 +182,9 @@ app.post("/api/auth/login", async (req, res) => {
   }
 
   try {
-    const result = await pool.query(
-      `SELECT id, full_name, email, password_hash, role, created_at
-       FROM users
-       WHERE email = $1`,
-      [email.trim().toLowerCase()]
-    );
-
-    const userRecord = result.rows[0];
+    const userRecord = await User.findOne({
+      email: email.trim().toLowerCase(),
+    });
 
     if (
       !userRecord ||
@@ -183,13 +196,13 @@ app.post("/api/auth/login", async (req, res) => {
     }
 
     const token = jwt.sign(
-      { id: userRecord.id, role: userRecord.role },
+      { id: userRecord._id.toString(), role: userRecord.role },
       process.env.JWT_SECRET,
       { expiresIn: "1d" }
     );
 
     const user = {
-      id: userRecord.id,
+      id: userRecord._id.toString(),
       full_name: userRecord.full_name,
       email: userRecord.email,
       role: userRecord.role,
@@ -210,12 +223,14 @@ app.post("/api/auth/login", async (req, res) => {
   }
 });
 
-
 function authenticateToken(req, res, next) {
   const authHeader = req.headers.authorization;
+
   const token = authHeader?.startsWith("Bearer ")
     ? authHeader.slice(7)
     : null;
+
+
 
   if (!token) {
     return res.status(401).json({
@@ -226,7 +241,9 @@ function authenticateToken(req, res, next) {
   try {
     req.user = jwt.verify(token, process.env.JWT_SECRET);
     next();
-  } catch {
+  } catch (error) {
+    console.error("JWT ERROR:", error.name, error.message);
+
     return res.status(401).json({
       error: "Your session is invalid or expired. Please log in again.",
     });
@@ -234,22 +251,28 @@ function authenticateToken(req, res, next) {
 }
 
 
+
 app.get("/api/auth/me", authenticateToken, async (req, res) => {
   try {
-    const result = await pool.query(
-      `SELECT id, full_name, email, role, created_at
-       FROM users
-       WHERE id = $1`,
-      [req.user.id]
+    const userRecord = await User.findById(req.user.id).select(
+      "full_name email role created_at"
     );
 
-    if (result.rows.length === 0) {
+    if (!userRecord) {
       return res.status(404).json({
         error: "User not found.",
       });
     }
 
-    return res.json({ user: result.rows[0] });
+    const user = {
+      id: userRecord._id.toString(),
+      full_name: userRecord.full_name,
+      email: userRecord.email,
+      role: userRecord.role,
+      created_at: userRecord.created_at,
+    };
+
+    return res.json({ user });
   } catch (error) {
     console.error("Profile error:", error.message);
 
@@ -263,6 +286,7 @@ app.get("/api/auth/me", authenticateToken, async (req, res) => {
 app.post("/api/messages", async (req, res) => {
   const { name, email, subject, message } = req.body;
 
+  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   if (
     typeof name !== "string" ||
     typeof email !== "string" ||
@@ -275,25 +299,31 @@ app.post("/api/messages", async (req, res) => {
   ) {
     return res.status(400).json({
       error: "Please fill in all fields.",
+    }); 
+  }
+
+
+  if (!emailPattern.test(email.trim())) {
+    return res.status(400).json({
+      error: "Please enter a valid email address.",
     });
   }
 
+  
   try {
-    const result = await pool.query(
-      `INSERT INTO messages (name, email, subject, message)
-       VALUES ($1, $2, $3, $4)
-       RETURNING id, created_at`,
-      [
-        name.trim(),
-        email.trim(),
-        subject.trim(),
-        message.trim(),
-      ]
-    );
+    const savedMessage = await Message.create({
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      subject: subject.trim(),
+      message: message.trim(),
+    });
 
     return res.status(201).json({
       message: "Your message was received successfully!",
-      data: result.rows[0],
+      data: {
+        id: savedMessage._id.toString(),
+        created_at: savedMessage.created_at,
+      },
     });
   } catch (error) {
     console.error("Could not save message:", error.message);
@@ -309,30 +339,35 @@ app.post("/api/messages", async (req, res) => {
 ========================= */
 
 // 1. Get groups for the logged-in user
+
 app.get("/api/chat/groups", authenticateToken, async (req, res) => {
   try {
-    const result = await pool.query(
-      `SELECT g.id, g.name, g.created_by, g.created_at,
-              COUNT(gm.user_id)::int AS member_count
-       FROM chat_groups g
-       JOIN chat_group_members mine
-         ON mine.group_id = g.id
-        AND mine.user_id = $1
-       LEFT JOIN chat_group_members gm
-         ON gm.group_id = g.id
-       GROUP BY g.id
-       ORDER BY g.created_at DESC`,
-      [req.user.id]
-    );
+    const groups = await Group.find({
+      members: req.user.id,
+    }).sort({ created_at: -1 });
 
-    res.json({ groups: result.rows });
+    const formattedGroups = groups.map((group) => ({
+      id: group._id.toString(),
+      name: group.name,
+      created_by: group.created_by.toString(),
+      created_at: group.created_at,
+      member_count: group.members.length,
+    }));
+
+    return res.json({ groups: formattedGroups });
   } catch (error) {
     console.error("Get groups error:", error.message);
-    res.status(500).json({ error: "Could not load groups." });
+
+    return res.status(500).json({
+      error: "Could not load groups.",
+    });
   }
 });
 
+
 // 2. Create a group
+
+ // 2. Create a group
 app.post("/api/chat/groups", authenticateToken, async (req, res) => {
   const name = typeof req.body.name === "string"
     ? req.body.name.trim()
@@ -344,36 +379,31 @@ app.post("/api/chat/groups", authenticateToken, async (req, res) => {
     });
   }
 
-  const client = await pool.connect();
-
   try {
-    await client.query("BEGIN");
+    const group = await Group.create({
+      name,
+      created_by: req.user.id,
+      members: [req.user.id],
+    });
 
-    const groupResult = await client.query(
-      `INSERT INTO chat_groups (name, created_by)
-       VALUES ($1, $2)
-       RETURNING id, name, created_by, created_at`,
-      [name, req.user.id]
-    );
-
-    const group = groupResult.rows[0];
-
-    await client.query(
-      `INSERT INTO chat_group_members (group_id, user_id)
-       VALUES ($1, $2)`,
-      [group.id, req.user.id]
-    );
-
-    await client.query("COMMIT");
-    res.status(201).json({ group });
+    return res.status(201).json({
+      group: {
+        id: group._id.toString(),
+        name: group.name,
+        created_by: group.created_by.toString(),
+        created_at: group.created_at,
+      },
+    });
   } catch (error) {
-    await client.query("ROLLBACK");
     console.error("Create group error:", error.message);
-    res.status(500).json({ error: "Could not create group." });
-  } finally {
-    client.release();
+
+    return res.status(500).json({
+      error: "Could not create group.",
+    });
   }
 });
+
+
 
 // 3. Get messages from a group
 app.get(
@@ -381,43 +411,49 @@ app.get(
   authenticateToken,
   async (req, res) => {
     try {
-      const groupId = Number(req.params.groupId);
+      const groupId = req.params.groupId;
 
-      if (!Number.isSafeInteger(groupId) || groupId <= 0) {
+      if (!mongoose.Types.ObjectId.isValid(groupId)) {
         return res.status(400).json({ error: "Invalid group ID." });
       }
 
-      const membership = await pool.query(
-        `SELECT 1
-         FROM chat_group_members
-         WHERE group_id = $1 AND user_id = $2`,
-        [groupId, req.user.id]
-      );
+      const membership = await Group.findOne({
+        _id: groupId,
+        members: req.user.id,
+      });
 
-      if (membership.rows.length === 0) {
+      if (!membership) {
         return res.status(403).json({
           error: "You are not a member of this group.",
         });
       }
 
-      const result = await pool.query(
-        `SELECT m.id, m.group_id, m.sender_id, m.message,
-                m.created_at, u.full_name AS sender_name
-         FROM group_messages m
-         LEFT JOIN users u ON u.id = m.sender_id
-         WHERE m.group_id = $1
-         ORDER BY m.created_at ASC, m.id ASC
-         LIMIT 200`,
-        [groupId]
-      );
+      const messages = await GroupMessage.find({
+        group_id: groupId,
+      })
+        .sort({ created_at: 1 })
+        .limit(200)
+        .populate("sender_id", "full_name");
 
-      res.json({ messages: result.rows });
+      const formattedMessages = messages.map((item) => ({
+        id: item._id.toString(),
+        group_id: item.group_id.toString(),
+        sender_id: item.sender_id?._id.toString(),
+        message: item.message,
+        created_at: item.created_at,
+        sender_name: item.sender_id?.full_name || "User",
+      }));
+
+      return res.json({ messages: formattedMessages });
     } catch (error) {
       console.error("Get group messages error:", error.message);
-      res.status(500).json({ error: "Could not load messages." });
+      return res.status(500).json({
+        error: "Could not load messages.",
+      });
     }
   }
 );
+
 
 // 4. Send a message to a group
 app.post(
@@ -425,12 +461,12 @@ app.post(
   authenticateToken,
   async (req, res) => {
     try {
-      const groupId = Number(req.params.groupId);
+      const groupId = req.params.groupId;
       const message = typeof req.body.message === "string"
         ? req.body.message.trim()
         : "";
 
-      if (!Number.isSafeInteger(groupId) || groupId <= 0) {
+      if (!mongoose.Types.ObjectId.isValid(groupId)) {
         return res.status(400).json({ error: "Invalid group ID." });
       }
 
@@ -440,50 +476,66 @@ app.post(
         });
       }
 
-      const membership = await pool.query(
-        `SELECT 1
-         FROM chat_group_members
-         WHERE group_id = $1 AND user_id = $2`,
-        [groupId, req.user.id]
-      );
+      const membership = await Group.findOne({
+        _id: groupId,
+        members: req.user.id,
+      });
 
-      if (membership.rows.length === 0) {
+      if (!membership) {
         return res.status(403).json({
           error: "Join this group before sending messages.",
         });
       }
 
-      const result = await pool.query(
-        `INSERT INTO group_messages (group_id, sender_id, message)
-         VALUES ($1, $2, $3)
-         RETURNING id, group_id, sender_id, message, created_at`,
-        [groupId, req.user.id, message]
-      );
+      const savedMessage = await GroupMessage.create({
+        group_id: groupId,
+        sender_id: req.user.id,
+        message,
+      });
 
-      const userResult = await pool.query(
-        `SELECT full_name FROM users WHERE id = $1`,
-        [req.user.id]
-      );
+      const user = await User.findById(req.user.id).select("full_name");
 
-      res.status(201).json({
+      return res.status(201).json({
         message: "Message sent successfully.",
         data: {
-          ...result.rows[0],
-          sender_name: userResult.rows[0]?.full_name ?? "User",
+          id: savedMessage._id.toString(),
+          group_id: savedMessage.group_id.toString(),
+          sender_id: savedMessage.sender_id.toString(),
+          message: savedMessage.message,
+          created_at: savedMessage.created_at,
+          sender_name: user?.full_name || "User",
         },
       });
     } catch (error) {
       console.error("Send group message error:", error.message);
-      res.status(500).json({ error: "Could not send message." });
+      return res.status(500).json({
+        error: "Could not send message.",
+      });
     }
   }
 );
 
-app.listen(PORT, () => {
-  console.log(`ImpanoLink server running at http://localhost:${PORT}`);
-});
+
+
+async function startServer() {
+  try {
+    await mongoose.connect(process.env.DATABASE_URL);
+
+    console.log("ImpanoLink MongoDB connected successfully!");
+
+    app.listen(PORT, () => {
+      console.log(`ImpanoLink server running at http://localhost:${PORT}`);
+    });
+  } catch (error) {
+    console.error("MongoDB connection error:", error.message);
+    process.exit(1);
+  }
+}
+
+startServer();
 
 process.on("SIGINT", async () => {
-  await pool.end();
+  await mongoose.connection.close();
+  console.log("MongoDB connection closed.");
   process.exit(0);
 });
