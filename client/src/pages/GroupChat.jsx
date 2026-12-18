@@ -460,15 +460,38 @@ function removeRecording() {
   setAudioPreview("");
   setNotice("");
 }
-  async function sendMessage(event) {
-    event.preventDefault();
-if (!message.trim() && selectedFiles.length === 0 && !audioBlob) {
-    
-      setError("Write a message or attach a file first.");
-      return;
-    }
 
-    if (!selectedGroup) return;
+async function sendMessage(event) {
+  event.preventDefault();
+
+  if (!message.trim() && selectedFiles.length === 0 && !audioBlob) {
+    setError("Write a message or attach a file first.");
+    return;
+  }
+
+  if (!selectedGroup) return;
+
+  try {
+    let audioFile = null;
+
+    // CONVERT AUDIO TO DATA URL
+    if (audioBlob) {
+      audioFile = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+
+        reader.onloadend = () => {
+          resolve({
+            id: `audio-${Date.now()}`,
+            name: `voice-${Date.now()}.webm`,
+            type: audioBlob.type || "audio/webm",
+            data: reader.result,
+          });
+        };
+
+        reader.onerror = reject;
+        reader.readAsDataURL(audioBlob);
+      });
+    }
 
     const newMessage = {
       id: `message-${Date.now()}`,
@@ -476,7 +499,9 @@ if (!message.trim() && selectedFiles.length === 0 && !audioBlob) {
       sender_avatar: currentUser.avatar,
       message: message.trim(),
       created_at: new Date().toISOString(),
-      files: selectedFiles,
+      files: audioFile
+        ? [...selectedFiles, audioFile]
+        : selectedFiles,
     };
 
     setChatData((current) => ({
@@ -492,9 +517,21 @@ if (!message.trim() && selectedFiles.length === 0 && !audioBlob) {
 
     setMessage("");
     setSelectedFiles([]);
+    setAudioBlob(null);
+
+    if (audioPreview) {
+      URL.revokeObjectURL(audioPreview);
+      setAudioPreview("");
+    }
+
+    setRecordingSeconds(0);
     setError("");
     setNotice("");
+  } catch (error) {
+    setError("Could not send the voice message. Please try again.");
   }
+}
+
 
   function createGroup(event) {
     event.preventDefault();
@@ -889,31 +926,40 @@ if (!message.trim() && selectedFiles.length === 0 && !audioBlob) {
                           </p>
                         )}
 
-                        {item.files?.map((file) => (
-                          <div key={file.id} className="mt-2">
-                            {file.type.startsWith("image/") ? (
-                              <a
-                                href={file.data}
-                                target="_blank"
-                                rel="noreferrer"
-                              >
-                                <img
-                                  src={file.data}
-                                  alt={file.name}
-                                  className="max-h-56 rounded-lg object-contain"
-                                />
-                              </a>
-                            ) : (
-                              <a
-                                href={file.data}
-                                download={file.name}
-                                className="underline"
-                              >
-                                {file.name}
-                              </a>
-                            )}
-                          </div>
-                        ))}
+                    
+{item.files?.map((file) => (
+  <div key={file.id} className="mt-2">
+    {file.type?.startsWith("audio/") ? (
+      <audio
+        controls
+        preload="metadata"
+        src={file.data}
+        className="w-full max-w-xs"
+      />
+    ) : file.type?.startsWith("image/") ? (
+      <a
+        href={file.data}
+        target="_blank"
+        rel="noreferrer"
+      >
+        <img
+          src={file.data}
+          alt={file.name}
+          className="max-h-56 rounded-lg object-contain"
+        />
+      </a>
+    ) : (
+      <a
+        href={file.data}
+        download={file.name}
+        className="underline"
+      >
+        {file.name}
+      </a>
+    )}
+  </div>
+  ))}
+
                       </div>
                     </div>
                   </div>

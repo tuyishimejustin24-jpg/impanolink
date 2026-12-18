@@ -2,9 +2,11 @@
 {
   "name": "impanolink-server",
   "version": "1.0.0",
-  "scripts": {
-    "start": "node index.jsx"
-  },
+  
+"scripts": {
+  "test": "node index.jsx",
+  "dev": "nodemon server.js"
+},
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",
     "bcrypt": "^6.0.0",

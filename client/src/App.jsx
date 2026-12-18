@@ -12,15 +12,18 @@ import {
 
 import Navbar from './components/Navbar'
 import Footer from './components/Footer'
-import Home from './pages/Home'
+
 import About from './pages/About'
 import Services from './pages/Services'
 import Contact from './pages/Contact'
 import Register from './pages/Register'
 import Login from './pages/Login'
 import Profile from './pages/Profile'
-import GroupChat from "./pages/GroupChat";
+import GroupChat from './pages/GroupChat'
 import StartPage from './pages/StartPage'
+import ImpanoLinkAI from './pages/ImpanoLinkAI'
+import LiveTalentRegister from './pages/LiveTalentRegister'
+import LiveShow from './pages/LiveShow'
 
 function MainLayout() {
   const location = useLocation()
@@ -48,12 +51,10 @@ function MainLayout() {
         <Outlet />
       </div>
 
-      <Footer />
+    {location.pathname !== '/live-talent-register' && <Footer />}
     </div>
   )
 }
-
-
 
 function AppContent() {
   useEffect(() => {
@@ -61,43 +62,54 @@ function AppContent() {
   }, [])
 
   return (
-    
-<Routes>
-  <Route path="/" element={<StartPage />} />
-  <Route path="/register" element={<Register />} />
-  <Route path="/login" element={<Login />} />
+    <Routes>
+      <Route element={<MainLayout />}>
+        <Route path="/" element={<StartPage />} />
 
-  <Route element={<MainLayout />}>
-    <Route path="/profile" element={<Profile />} />
-    <Route path="/services" element={<Services />} />
-    <Route path="/about" element={<About />} />
-    <Route path="/contact" element={<Contact />} />
-    <Route path="/chat" element={<GroupChat />} />
-    <Route path="/home" element={<Home />} />
+        <Route path="/register" element={<Register />} />
+        <Route path="/login" element={<Login />} />
 
-    <Route
-      path="*"
-      element={
-        <main className="mx-auto min-h-[60vh] px-4 py-20 text-center">
-          <h1 className="text-3xl font-bold text-white">
-         Page Not Found (404)
-          </h1>
-          <p className="mt-3 text-slate-400">
-      This page does not exist, or the URL is incorrect
-          </p>
-          <a
-            href="/"
-            className="mt-6 inline-block rounded-lg bg-teal-700 px-5 py-3 font-semibold text-white hover:bg-teal-600"
-          >
-         Go Back to Home
-          </a>
-        </main>
-      }
-    />
-  </Route>
-</Routes>
+        <Route path="/profile" element={<Profile />} />
+        <Route path="/services" element={<Services />} />
+        <Route path="/about" element={<About />} />
+        <Route path="/contact" element={<Contact />} />
+        <Route path="/chat" element={<GroupChat />} />
+        <Route path="/impanolink-ai" element={<ImpanoLinkAI />} />
 
+        <Route
+          path="/live-talent-register"
+          element={<LiveTalentRegister />}
+        />
+        <Route path="/live-show" element={<LiveShow />} />
 
+        <Route
+          path="/home"
+          element={<Navigate to="/" replace />}
+        />
+
+        <Route
+          path="*"
+          element={
+            <main className="mx-auto min-h-[60vh] px-4 py-20 text-center">
+              <h1 className="text-3xl font-bold text-white">
+                Page Not Found (404)
+              </h1>
+
+              <p className="mt-3 text-slate-400">
+                This page does not exist, or the URL is incorrect.
+              </p>
+
+              <a
+                href="/"
+                className="mt-6 inline-block rounded-lg bg-teal-700 px-5 py-3 font-semibold text-white hover:bg-teal-600"
+              >
+                Go Back to Home
+              </a>
+            </main>
+          }
+        />
+      </Route>
+    </Routes>
   )
 }
 

@@ -1,4 +1,3 @@
-
 const mongoose = require("mongoose");
 
 const userSchema = new mongoose.Schema(
@@ -21,7 +20,7 @@ const userSchema = new mongoose.Schema(
 
     password_hash: {
       type: String,
-      required: true,
+      required: false,
     },
 
     role: {
@@ -29,7 +28,27 @@ const userSchema = new mongoose.Schema(
       required: true,
       enum: ["talent", "employer"],
     },
-  },
+
+    email_verified: {
+      type: Boolean,
+      default: false,
+    },
+    verification_code_hash: {
+    type: String,
+    },
+
+    verification_code_expires: {
+  type: Date,
+    },
+    password_reset_token_hash: {
+    type: String,
+    },
+
+   password_reset_expires: {
+   type: Date,
+   },
+
+   },
   {
     timestamps: { createdAt: "created_at", updatedAt: "updated_at" },
   }

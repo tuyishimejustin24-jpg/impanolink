@@ -6,10 +6,14 @@ const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
 const nodemailer = require("nodemailer");
-const User = require("./models/User");
-const Message = require("./models/Message");
-const Group = require("./models/Group");
-const GroupMessage = require("./models/GroupMessage");
+const User = require("./src/models/User");
+const Message = require("./src/models/Message");
+const Group = require("./src/models/Group");
+const GroupMessage = require("./src/models/GroupMessage");
+const verificationRoutes = require("./src/routes/verificationRoutes");
+const passwordRoutes = require("./src/routes/passwordRoutes");
+const authenticateToken = require("./src/middleware/authMiddleware");
+const errorMiddleware = require("./src/middleware/errorMiddleware");
 
 
 const app = express();
@@ -42,6 +46,8 @@ app.use(cors({
 
 
 app.use(express.json({ limit: "10kb" }));
+app.use("/api/password", passwordRoutes);
+app.use("/api/verification", verificationRoutes);
 
 
 app.get("/", (req, res) => {
@@ -222,33 +228,6 @@ const { email, password } = req.body;
     });
   }
 });
-
-function authenticateToken(req, res, next) {
-  const authHeader = req.headers.authorization;
-
-  const token = authHeader?.startsWith("Bearer ")
-    ? authHeader.slice(7)
-    : null;
-
-
-
-  if (!token) {
-    return res.status(401).json({
-      error: "Please log in first.",
-    });
-  }
-
-  try {
-    req.user = jwt.verify(token, process.env.JWT_SECRET);
-    next();
-  } catch (error) {
-    console.error("JWT ERROR:", error.name, error.message);
-
-    return res.status(401).json({
-      error: "Your session is invalid or expired. Please log in again.",
-    });
-  }
-}
 
 
 
@@ -518,6 +497,7 @@ app.post(
 
 
 async function startServer() {
+  app.use(errorMiddleware);
   try {
     await mongoose.connect(process.env.DATABASE_URL);
 
