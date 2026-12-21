@@ -12,6 +12,8 @@ import {
 } from 'lucide-react'
 
 import { services } from '../data/services'
+import AddService from '../components/AddService'
+import { PlusCircle } from 'lucide-react'
 
 export default function Services() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -24,6 +26,8 @@ export default function Services() {
   )
 
   const [selectedService, setSelectedService] = useState(null)
+  const [showAddService, setShowAddService] = useState(false)
+  
 
   const providers = useMemo(() => {
     try {
@@ -34,6 +38,29 @@ export default function Services() {
       return []
     }
   }, [])
+
+  function handleAddService(newService) {
+  let existing = []
+
+  try {
+    existing = JSON.parse(
+      localStorage.getItem('impanoPendingServices') || '[]'
+    )
+  } catch {
+    existing = []
+  }
+
+  const updated = [...existing, {
+    ...newService,
+    image: newService.image?.name || '',
+    video: newService.video?.name || '',
+  }]
+
+  localStorage.setItem(
+    'impanoPendingServices',
+    JSON.stringify(updated)
+  )
+}
 
   const filteredServices = useMemo(() => {
     const term = query.trim().toLowerCase()
@@ -153,73 +180,85 @@ export default function Services() {
               </button>
             </form>
 
-            {/* SERVICE LIST */}
-            <div className="mt-8 flex items-center justify-between gap-3">
-              <h2 className="text-lg font-bold">
-                Available Services
-              </h2>
+       {/* SERVICE LIST */}
+<div className="mt-8 flex items-center justify-between gap-3">
+  <h2 className="text-lg font-bold">
+    Available Services
+  </h2>
 
-              <span className="text-sm text-slate-600">
-                {filteredServices.length} found
-              </span>
-            </div>
+  <span className="text-sm text-slate-600">
+    {filteredServices.length} found
+  </span>
+</div>
 
-            {filteredServices.length > 0 ? (
-              <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {filteredServices.map((service) => {
-                  const Icon = service.icon
+{filteredServices.length > 0 ? (
+  <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    {filteredServices.map((service) => {
+      const Icon = service.icon
 
-                  return (
-                    <button
-                      key={service.id}
-                      type="button"
-                      onClick={() => setSelectedService(service)}
-                      className="group flex min-h-36 flex-col items-start rounded-xl border border-white/70 bg-white p-4 text-left shadow-sm transition hover:-translate-y-1 hover:border-orange-300 hover:shadow-lg"
-                    >
-                      <div className="mb-3 flex w-full items-center justify-between">
-                        <Icon size={24} className="text-orange-500" />
+      return (
+        <button
+          key={service.id}
+          type="button"
+          onClick={() => setSelectedService(service)}
+          className="group flex min-h-36 flex-col items-start rounded-xl border border-white/70 bg-white p-4 text-left shadow-sm transition hover:-translate-y-1 hover:border-orange-300 hover:shadow-lg"
+        >
+          <div className="mb-3 flex w-full items-center justify-between">
+            <Icon size={24} className="text-orange-500" />
 
-                        <span className="text-orange-500 transition group-hover:translate-x-1">
-                          →
-                        </span>
-                      </div>
+            <span className="text-orange-500 transition group-hover:translate-x-1">
+              →
+            </span>
+          </div>
 
-                      <h3 className="font-bold text-slate-900">
-                        {service.name}
-                      </h3>
+          <h3 className="font-bold text-slate-900">
+            {service.name}
+          </h3>
 
-                      <p className="mt-1 text-sm leading-5 text-slate-600">
-                        {service.description}
-                      </p>
+          <p className="mt-1 text-sm leading-5 text-slate-600">
+            {service.description}
+          </p>
 
-                      <span className="mt-3 text-xs font-semibold text-orange-600">
-                        Explore providers
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-            ) : (
-              <div className="mt-5 rounded-xl border border-dashed border-slate-300 bg-white/80 px-5 py-12 text-center">
-                <Search className="mx-auto text-slate-400" size={32} />
+          <span className="mt-3 text-xs font-semibold text-orange-600">
+            Explore providers
+          </span>
+        </button>
+      )
+    })}
+  </div>
+) : (
+  <div className="mt-5 rounded-xl border border-dashed border-slate-300 bg-white/80 px-5 py-12 text-center">
+    <Search className="mx-auto text-slate-400" size={32} />
 
-                <h3 className="mt-4 font-bold">
-                  No Services Found
-                </h3>
+    <h3 className="mt-4 font-bold">
+      No Services Found
+    </h3>
 
-                <p className="mt-2 text-sm text-slate-600">
-                  Try another service name or change your location.
-                </p>
+    <p className="mt-2 text-sm text-slate-600">
+      Try another service name or change your location.
+    </p>
 
-                <button
-                  type="button"
-                  onClick={clearSearch}
-                  className="mt-4 text-sm font-bold text-orange-600"
-                >
-                  Clear Search
-                </button>
-              </div>
-            )}
+    <button
+      type="button"
+      onClick={clearSearch}
+      className="mt-4 text-sm font-bold text-orange-600"
+    >
+      Clear Search
+    </button>
+  </div>
+)}
+
+{/* ADD YOUR OWN SERVICE */}
+<div className="mt-8 flex justify-center">
+  <button
+    type="button"
+    onClick={() => setShowAddService(true)}
+    className="flex items-center gap-2 rounded-xl bg-[#FF763E] px-6 py-3 font-bold text-black shadow-md transition hover:bg-orange-400 hover:-translate-y-1"
+  >
+    <PlusCircle size={20} />
+    Add Your Own Service
+  </button>
+</div>
           </>
         ) : (
           <>
@@ -370,6 +409,12 @@ export default function Services() {
           </>
         )}
       </div>
+      {showAddService && (
+  <AddService
+    onClose={() => setShowAddService(false)}
+    onSubmit={handleAddService}
+  />
+)}
     </main>
   )
 }

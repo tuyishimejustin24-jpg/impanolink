@@ -51,7 +51,8 @@ function MainLayout() {
         <Outlet />
       </div>
 
-    {location.pathname !== '/live-talent-register' && <Footer />}
+  {location.pathname !== '/live-talent-register' &&
+  location.pathname !== '/contact' && <Footer />}
     </div>
   )
 }
