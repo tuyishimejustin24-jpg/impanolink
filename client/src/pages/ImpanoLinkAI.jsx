@@ -1,265 +1,269 @@
 
-import { useState } from "react";
-import { Send, Bot, User, Sparkles } from "lucide-react";
-import founderImage from "../assets/founder.jpg";
+import { useState } from 'react'
+import {
+  Bot,
+  Send,
+  Sparkles,
+  User,
+  Plus,
+  MessageCircle,
+  Lightbulb,
+  Heart,
+  ArrowRight,
+} from 'lucide-react'
 
-function ImpanoLinkAI() {
-  const [messages, setMessages] = useState([
-    {
-      role: "assistant",
-      text: "Hello! 👋 Welcome to ImpanoLink AI. I can help you discover talents, find services, and learn how ImpanoLink works. What would you like to know?",
-    },
-  ]);
-
-  const [input, setInput] = useState("");
-const [mode, setMode] = useState("chat");
+export default function ImpanoLinkAI() {
+  const [input, setInput] = useState('')
+  const [messages, setMessages] = useState([])
+  const [loading, setLoading] = useState(false)
 
   const suggestions = [
-    "How does ImpanoLink work?",
-    "How can I find a service?",
-    "How can I register?",
-    "Who created ImpanoLink?",
-  ];
+    'What is ImpanoLink?',
+    'Who founded ImpanoLink?',
+    'How can I add my service?',
+    'How can I find talented people?',
+  ]
 
-  const getReply = (question) => {
-    const text = question.toLowerCase();
+  function getAnswer(question) {
+    const q = question.toLowerCase()
+
+    if (q.includes('what is impanolink')) {
+      return 'ImpanoLink is a digital platform that connects talented people with opportunities and customers looking for different services. Its mission is to help people showcase their skills, grow, and access opportunities.'
+    }
 
     if (
-      text.includes("who created") ||
-      text.includes("who made") ||
-      text.includes("founder") ||
-      text.includes("who is behind")
+      q.includes('founder') ||
+      q.includes('who made you') ||
+      q.includes('who created impanolink')
     ) {
-      return "I was created by Tuyishime Justin, also known as Thierry, the founder of ImpanoLink. He is the person behind the idea and development of this platform. Here is his photo.";
+      return 'ImpanoLink was founded by Tuyishime Justin. The project aims to connect skills with opportunities and help talented people become visible.'
     }
 
-    if (text.includes("how does") || text.includes("what is impanolink")) {
-      return "ImpanoLink is a platform designed to connect talented people with customers who need their services. It helps people turn their skills into opportunities.";
+    if (q.includes('service') || q.includes('add my service')) {
+      return 'You can visit the Services section, explore available categories, and add your own service. This helps customers discover your skills and contact you.'
     }
 
-    if (text.includes("find a service") || text.includes("services")) {
-      return "You can visit the Services page to explore available services, discover talented people, and find the help you need.";
+    if (q.includes('register') || q.includes('sign up')) {
+      return 'You can create an account through the Register page. Follow the registration steps to start using ImpanoLink.'
     }
 
-    if (text.includes("register") || text.includes("sign up")) {
-      return "To join ImpanoLink, visit the Register page and follow the registration instructions.";
+    if (q.includes('talent') || q.includes('skill')) {
+      return 'ImpanoLink helps talented people showcase their abilities, connect with customers, and discover new opportunities.'
     }
 
-    if (text.includes("offer") || text.includes("my talent")) {
-      return "You can use ImpanoLink to showcase your skills and connect with people who need your talent.";
+    if (q.includes('live') || q.includes('show')) {
+      return 'The ImpanoLink Live Talent Show is designed to give performers an opportunity to showcase their talents and reach a wider audience.'
     }
 
-    return "Thank you for your question! I am currently a frontend demo assistant. My full AI intelligence will be connected when we build the backend.";
-  };
+    if (q.includes('mission') || q.includes('purpose')) {
+      return 'Our mission is to connect skills with opportunities, promote talent, support creativity, and make it easier for people to find the services they need.'
+    }
 
- 
-const sendMessage = (message = input) => {
-  const question = message.trim();
+    if (q.includes('contact') || q.includes('support')) {
+      return 'You can visit the Contact page on ImpanoLink to find ways to reach the platform team.'
+    }
 
-  if (!question) return;
-
-  const userMessage = {
-    role: "user",
-    text: question,
-  };
-
-  let assistantMessage;
-
-  if (mode === "research") {
-    assistantMessage = {
-      role: "assistant",
-      text: `RESEARCH REQUEST
-
-Topic: ${question}
-
-Research mode is selected.
-
-Your research will include:
-1. Introduction and background
-2. Detailed explanation
-3. Key findings
-4. Important examples
-5. Reliable sources and reference links
-
-Note: Live internet research and verified source links will become available when the backend and web search service are connected.`,
-    };
-  } else {
-    assistantMessage = {
-      role: "assistant",
-      text: getReply(question),
-    };
+    return 'Thank you for your question! I am ImpanoLink AI. I can help explain the platform, its mission, services, registration, and talent opportunities. I do not have verified information about this particular question yet.'
   }
 
-  setMessages((previous) => [
-    ...previous,
-    userMessage,
-    assistantMessage,
-  ]);
+  function sendMessage(text = input) {
+    const question = text.trim()
+    if (!question || loading) return
 
-  setInput("");
-};
+    setMessages(prev => [...prev, { role: 'user', text: question }])
+    setInput('')
+    setLoading(true)
 
+    setTimeout(() => {
+      const answer = getAnswer(question)
+      setMessages(prev => [...prev, { role: 'ai', text: answer }])
+      setLoading(false)
+    }, 700)
+  }
+
+  function newChat() {
+    setMessages([])
+    setInput('')
+  }
 
   return (
-    <div className="min-h-screen bg-slate-950 px-4 py-8 text-white">
-      <div className="mx-auto flex max-w-5xl flex-col overflow-hidden rounded-3xl border border-slate-800 bg-slate-900 shadow-2xl">
+    <div className="min-h-screen bg-gradient-to-br from-pink-100 via-white to-purple-100 px-3 py-5 md:px-8">
+      <div className="mx-auto flex min-h-[88vh] max-w-6xl overflow-hidden rounded-3xl border border-pink-100 bg-white shadow-2xl">
 
-        <div className="flex items-center gap-3 border-b border-slate-800 p-5">
-          <div className="rounded-2xl bg-cyan-500 p-3">
-            <Sparkles size={25} className="text-white" />
-          </div>
-
-          <div>
-            <h1 className="text-xl font-bold">ImpanoLink AI</h1>
-            <p className="text-sm text-cyan-400">
-              Smart Talent Assistant
-            </p>
-          </div>
-
-          <div className="ml-auto flex items-center gap-2 text-sm text-green-400">
-            <span className="h-2 w-2 rounded-full bg-green-400"></span>
-            Online Demo
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-5 p-5 md:p-8">
-            <div className="flex flex-wrap gap-3">
-       <button
-    type="button"
-    onClick={() => setMode("chat")}
-    className={`rounded-xl px-5 py-3 font-semibold transition ${
-      mode === "chat"
-        ? "bg-cyan-600 text-white"
-        : "border border-slate-700 text-slate-300 hover:bg-slate-800"
-    }`}
-   >
-    <Bot className="mr-2 inline" size={18} />
-    Ask AI
-  </button>
-
-   <button
-    type="button"
-    onClick={() => setMode("research")}
-    className={`rounded-xl px-5 py-3 font-semibold transition ${
-      mode === "research"
-        ? "bg-cyan-600 text-white"
-        : "border border-slate-700 text-slate-300 hover:bg-slate-800"
-    }`}
-  >
-    <Sparkles className="mr-2 inline" size={18} />
-    Research
-  </button>
-  </div>
-          <div className="flex items-center gap-4 rounded-2xl bg-slate-800 p-4">
-            <img
-              src={founderImage}
-              alt="Tuyishime Justin, founder of ImpanoLink"
-              className="h-16 w-16 rounded-full border-2 border-cyan-400 object-cover"
-            />
-
+        <aside className="hidden w-72 flex-col bg-gradient-to-b from-pink-600 to-purple-700 p-6 text-white md:flex">
+          <div className="flex items-center gap-3">
+            <div className="rounded-xl bg-white/20 p-3">
+              <Bot size={28} />
+            </div>
             <div>
-              <p className="font-semibold">Meet the Founder</p>
-              <p className="text-sm text-slate-300">
-                Tuyishime Justin (Thierry)
+              <h2 className="text-xl font-extrabold">ImpanoLink</h2>
+              <p className="text-xs text-pink-100">AI Assistant</p>
+            </div>
+          </div>
+
+          <button
+            onClick={newChat}
+            className="mt-10 flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 font-bold text-pink-700 transition hover:bg-pink-100"
+          >
+            <Plus size={19} /> New Chat
+          </button>
+
+          <div className="mt-10">
+            <p className="mb-4 text-xs font-bold uppercase tracking-widest text-pink-200">
+              About ImpanoLink
+            </p>
+            <div className="space-y-4 text-sm text-white/90">
+              <p className="flex items-center gap-3">
+                <Heart size={17} /> Our Mission
               </p>
-              <p className="text-xs text-cyan-400">
-                Founder of ImpanoLink
+              <p className="flex items-center gap-3">
+                <Sparkles size={17} /> Discover Talents
+              </p>
+              <p className="flex items-center gap-3">
+                <MessageCircle size={17} /> Ask ImpanoLink AI
               </p>
             </div>
           </div>
 
-          <div className="min-h-[350px] space-y-5">
-            {messages.map((message, index) => (
-              <div
-                key={index}
-                className={`flex gap-3 ${
-                  message.role === "user"
-                    ? "justify-end"
-                    : "justify-start"
-                }`}
-              >
-                {message.role === "assistant" && (
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-cyan-600">
-                    <Bot size={20} />
-                  </div>
-                )}
+          <div className="mt-auto rounded-2xl bg-white/15 p-4">
+            <Sparkles size={22} className="mb-2" />
+            <p className="text-sm font-bold">Your Talent Matters!</p>
+            <p className="mt-1 text-xs text-pink-100">
+              Connecting Skills with Opportunities.
+            </p>
+          </div>
+        </aside>
 
-                <div
-                  className={`max-w-[85%] rounded-2xl p-4 text-sm leading-7 ${
-                    message.role === "user"
-                      ? "bg-cyan-700"
-                      : "bg-slate-800 text-slate-100"
-                  }`}
-                >
-                  {message.text}
+        <main className="flex min-w-0 flex-1 flex-col">
+          <header className="flex items-center justify-between border-b border-pink-100 px-5 py-4 md:px-8">
+            <div className="flex items-center gap-3">
+              <div className="rounded-xl bg-pink-100 p-3 text-pink-600">
+                <Bot size={25} />
+              </div>
+              <div>
+                <h1 className="font-extrabold text-gray-800">
+                  ImpanoLink AI
+                </h1>
+                <p className="text-xs text-green-600">● AI Assistant</p>
+              </div>
+            </div>
 
-                  {message.text.includes("Here is his photo") && (
-                    <img
-                      src={founderImage}
-                      alt="ImpanoLink founder"
-                      className="mt-3 h-40 w-40 rounded-xl object-cover"
-                    />
-                  )}
+            <button
+              onClick={newChat}
+              className="rounded-xl border border-pink-200 px-3 py-2 text-sm font-semibold text-pink-600 hover:bg-pink-50"
+            >
+              <span className="flex items-center gap-2">
+                <Plus size={16} /> New Chat
+              </span>
+            </button>
+          </header>
+
+          <section className="flex flex-1 flex-col overflow-y-auto px-4 py-6 md:px-10">
+            {messages.length === 0 ? (
+              <div className="m-auto w-full max-w-2xl py-8 text-center">
+                <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-br from-pink-500 to-purple-600 text-white shadow-xl shadow-pink-200">
+                  <Sparkles size={38} />
                 </div>
 
-                {message.role === "user" && (
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-700">
-                    <User size={20} />
+                <p className="mb-2 text-sm font-bold text-pink-600">
+                  WELCOME TO IMPANOLINK
+                </p>
+
+                <h2 className="text-3xl font-black text-gray-800 md:text-4xl">
+                  Hello! <span className="text-pink-600">How can I help you?</span>
+                </h2>
+
+                <p className="mx-auto mt-4 max-w-lg text-sm leading-7 text-gray-500">
+                  I am ImpanoLink AI. Ask me about our platform, services,
+                  talents, opportunities, and how ImpanoLink works.
+                </p>
+
+                <div className="mt-9 grid gap-3 text-left sm:grid-cols-2">
+                  {suggestions.map((item, index) => (
+                    <button
+                      key={index}
+                      onClick={() => sendMessage(item)}
+                      className="group flex items-center justify-between rounded-2xl border border-pink-100 bg-pink-50/60 p-4 text-sm font-semibold text-gray-700 transition hover:-translate-y-1 hover:border-pink-300 hover:bg-pink-100"
+                    >
+                      {item}
+                      <ArrowRight size={17} className="text-pink-500 transition group-hover:translate-x-1" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="mx-auto w-full max-w-3xl space-y-6">
+                {messages.map((message, index) => (
+                  <div
+                    key={index}
+                    className={`flex gap-3 ${
+                      message.role === 'user' ? 'justify-end' : 'justify-start'
+                    }`}
+                  >
+                    {message.role === 'ai' && (
+                      <div className="h-9 w-9 shrink-0 rounded-xl bg-gradient-to-br from-pink-500 to-purple-600 p-2 text-white">
+                        <Bot size={20} />
+                      </div>
+                    )}
+
+                    <div
+                      className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-7 ${
+                        message.role === 'user'
+                          ? 'rounded-br-sm bg-pink-600 text-white'
+                          : 'rounded-bl-sm border border-pink-100 bg-pink-50 text-gray-700'
+                      }`}
+                    >
+                      {message.text}
+                    </div>
+
+                    {message.role === 'user' && (
+                      <div className="h-9 w-9 shrink-0 rounded-xl bg-purple-100 p-2 text-purple-700">
+                        <User size={20} />
+                      </div>
+                    )}
+                  </div>
+                ))}
+
+                {loading && (
+                  <div className="flex items-center gap-3 text-sm text-pink-600">
+                    <Bot size={22} />
+                    ImpanoLink AI is thinking...
                   </div>
                 )}
               </div>
-            ))}
-          </div>
+            )}
+          </section>
 
-          <div>
-            <p className="mb-3 text-sm font-semibold text-slate-300">
-              Suggested questions
-            </p>
+          <footer className="border-t border-pink-100 bg-white p-4 md:px-8">
+            <div className="mx-auto max-w-3xl">
+              <div className="flex items-center gap-3 rounded-2xl border-2 border-pink-200 bg-pink-50/50 p-2 transition focus-within:border-pink-500">
+                <input
+                  value={input}
+                  onChange={e => setInput(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') sendMessage()
+                  }}
+                  placeholder="Ask anything about ImpanoLink..."
+                  className="min-w-0 flex-1 bg-transparent px-3 py-3 text-sm text-gray-800 outline-none placeholder:text-gray-400"
+                />
 
-            <div className="flex flex-wrap gap-2">
-              {suggestions.map((suggestion) => (
                 <button
-                  key={suggestion}
-                  onClick={() => sendMessage(suggestion)}
-                  className="rounded-full border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:border-cyan-400 hover:bg-cyan-950 hover:text-white"
+                  onClick={() => sendMessage()}
+                  disabled={!input.trim() || loading}
+                  className="rounded-xl bg-gradient-to-r from-pink-600 to-purple-600 p-3 text-white shadow-lg transition hover:scale-105 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  {suggestion}
+                  <Send size={19} />
                 </button>
-              ))}
+              </div>
+
+              <p className="mt-3 text-center text-xs text-gray-400">
+                <Lightbulb size={13} className="mr-1 inline" />
+                ImpanoLink AI • Connecting Skills with Opportunities
+              </p>
             </div>
-          </div>
-
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              sendMessage();
-            }}
-            className="flex gap-3 border-t border-slate-800 pt-5"
-          >
-            <input
-              value={input}
-              onChange={(event) => setInput(event.target.value)}
-             placeholder={
-         mode === "research"
-       ? "What topic would you like to research?"
-       : "Ask ImpanoLink AI anything..."
-      }
-              className="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-white outline-none focus:border-cyan-400"
-            />
-
-            <button
-              type="submit"
-              disabled={!input.trim()}
-              className="rounded-xl bg-cyan-600 px-5 py-3 transition hover:bg-cyan-500 disabled:cursor-not-allowed disabled:opacity-40"
-              aria-label="Send message"
-            >
-              <Send size={20} />
-            </button>
-          </form>
-        </div>
+          </footer>
+        </main>
       </div>
     </div>
-  );
+  )
 }
-
-export default ImpanoLinkAI;

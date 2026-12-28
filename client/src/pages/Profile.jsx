@@ -1,7 +1,8 @@
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { UserRound, Camera, LogOut } from 'lucide-react'
+import { apiRequest } from '../api'
 
 export default function Profile() {
   const navigate = useNavigate()
@@ -14,6 +15,7 @@ export default function Profile() {
   )
 
   const storageKey = `impanolink_photo_${user.id || user.email || 'user'}`
+  const sessionToken = sessionStorage.getItem('impanolink_token')
 
   const [photo, setPhoto] = useState(
     localStorage.getItem(storageKey) || ''
@@ -21,7 +23,26 @@ export default function Profile() {
 
   const [message, setMessage] = useState('')
 
-  function handlePhotoChange(event) {
+  useEffect(() => {
+    if (!sessionToken) return undefined
+
+    let cancelled = false
+    apiRequest('/api/images/mine?purpose=profile')
+      .then((result) => {
+        if (cancelled) return
+        const profileImage = result.images[0]
+        setPhoto(profileImage?.image.url || '')
+      })
+      .catch((requestError) => {
+        if (!cancelled) setMessage(requestError.message)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [sessionToken])
+
+  async function handlePhotoChange(event) {
     const file = event.target.files?.[0]
 
     if (!file) return
@@ -33,6 +54,25 @@ export default function Profile() {
 
     if (file.size > 2 * 1024 * 1024) {
       setMessage('The image must be smaller than 2 MB.')
+      return
+    }
+
+    if (sessionToken) {
+      const formData = new FormData()
+      formData.append('image', file)
+      formData.append('purpose', 'profile')
+      setMessage('Uploading your photo…')
+
+      try {
+        const result = await apiRequest('/api/images/upload', {
+          method: 'POST',
+          body: formData,
+        })
+        setPhoto(result.image.image.url)
+        setMessage('Your profile photo has been saved.')
+      } catch (requestError) {
+        setMessage(requestError.message)
+      }
       return
     }
 

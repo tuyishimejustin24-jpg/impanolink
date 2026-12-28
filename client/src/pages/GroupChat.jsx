@@ -1,1298 +1,1445 @@
-import { useEffect, useState } from "react";
+
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { io } from 'socket.io-client'
+import { API_BASE_URL, apiRequest } from '../api'
+import i18n from '../i18n'
 import {
-  MessageCircle,
-  Plus,
-  Send,
+  Handshake,
+  Search,
   Users,
+  Send,
+  Bell,
   Settings,
-  Circle,
-  Paperclip,
-  Image as ImageIcon,
-  X,
-  UserRound,
-  Camera,
-  Mic,
-  MicOff,
-  Play,
-  Pause,
+  HelpCircle,
+  Plus,
   Phone,
   Video,
-  PhoneOff,
-  User,
-  MessageSquare,
-} from "lucide-react";
+  MoreVertical,
+  Smile,
+  Paperclip,
+  Image,
+  Mic,
+  Share2,
+  Info,
+  LogOut,
+  X,
+  MessageCircle,
+  UserPlus,
+  ArrowLeft,
+} from 'lucide-react'
+import './GroupChat.css'
 
-const CHAT_KEY = "impanolink_demo_chat";
-const STATUS_KEY = "impanolink_demo_statuses";
-const USER_KEY = "impanolink_demo_user";
-const SETTINGS_KEY = "impanolink_chat_settings";
+const stickers = [
+  '😂', '🤣', '😍', '🥰', '😘', '😎',
+  '🤩', '🥳', '😭', '😅', '😇', '🤗',
+  '❤️', '🧡', '💛', '💚', '💙', '💜',
+  '💕', '💖', '💗', '💞', '💯', '💥',
+  '👍', '👎', '👏', '🙌', '🤝', '🙏',
+  '🔥', '🎉', '🎊', '🏆', '⭐', '🌟',
+  '🚀', '💪', '🌹', '🌻', '🎵', '🎶',
+  '🤔', '😴', '😱', '🥺', '😜', '🤪',
+  '👋', '✌️', '🤞', '💃', '🕺', '🎂',
+]
 
-const everyoneGroup = {
-  id: "everyone",
-  name: "Everyone",
-  member_count: 1,
-};
+const defaultSettings = {
+  displayName: '',
+  talent: '',
+  bio: '',
+  language: 'Kinyarwanda',
+  notifications: true,
+  sounds: true,
+  enterToSend: true,
+  onlineStatus: true,
+  privacy: 'Everyone',
+}
 
-const startingGroups = [
-  everyoneGroup,
-  { id: "group-1", name: "Talent Community", member_count: 12 },
-  { id: "group-2", name: "Job Opportunities", member_count: 8 },
-  { id: "group-3", name: "Creative Ideas", member_count: 6 },
-];
-
-function readJSON(key, fallback) {
+function readSettings(storageKey, fallback) {
   try {
-    const value = localStorage.getItem(key);
-    return value ? JSON.parse(value) : fallback;
+    const savedSettings = JSON.parse(localStorage.getItem(storageKey) || '{}')
+    return { ...fallback, ...savedSettings }
   } catch {
-    return fallback;
+    return fallback
   }
 }
 
-function getCurrentUser() {
-  const user =
-    readJSON(USER_KEY, null) ||
-    readJSON("impanolink_demo_user", null) ||
-    {};
-
-  const avatar =
-    user.avatar ||
-    user.profilePicture ||
-    user.profile_picture ||
-    user.photo ||
-    user.image ||
-    "";
-
-  return {
-    name:
-      user.fullName ||
-      user.full_name ||
-      user.name ||
-      "Demo User",
-    email: user.email || "",
-    avatar:
-      typeof avatar === "string"
-        ? avatar
-        : avatar?.data || "",
-  };
-}
-
-function getInitials(name = "") {
-  return name
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0])
-    .join("")
-    .toUpperCase() || "?";
-}
-
-function formatTime(date) {
-  return new Date(date).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-function readFile(file) {
-  return new Promise((resolve, reject) => {
-    if (file.size > 1024 * 1024) {
-      reject(new Error(`${file.name} is larger than 1 MB.`));
-      return;
-    }
-
-    const reader = new FileReader();
-
-    reader.onload = () => {
-      resolve({
-        id: `${Date.now()}-${file.name}`,
-        name: file.name,
-        type: file.type,
-        data: reader.result,
-      });
-    };
-
-    reader.onerror = () => {
-      reject(new Error(`Could not read ${file.name}.`));
-    };
-
-    reader.readAsDataURL(file);
-  });
-}
-
-function loadChat() {
-  const saved = readJSON(CHAT_KEY, null);
-
-  if (saved && Array.isArray(saved.groups) && saved.messages) {
-    const groups = saved.groups.some(
-      (group) => group.id === "everyone"
-    )
-      ? saved.groups
-      : [everyoneGroup, ...saved.groups];
-
-    return {
-      groups,
-      messages: {
-        everyone: [],
-        ...saved.messages,
-      },
-    };
+function readSessionUser() {
+  try {
+    const savedUser = sessionStorage.getItem('impanolink_user')
+    return savedUser ? JSON.parse(savedUser) : null
+  } catch {
+    sessionStorage.removeItem('impanolink_user')
+    return null
   }
-
-  return {
-    groups: startingGroups,
-    messages: {
-      everyone: [],
-      "group-1": [
-        {
-          id: "welcome-1",
-          sender_name: "ImpanoLink",
-          message:
-            "Welcome to the Talent Community! Introduce yourself and share your skills.",
-          created_at: new Date().toISOString(),
-          files: [],
-        },
-      ],
-      "group-2": [
-        {
-          id: "welcome-2",
-          sender_name: "ImpanoLink",
-          message:
-            "Share job opportunities and connect with employers.",
-          created_at: new Date().toISOString(),
-          files: [],
-        },
-      ],
-      "group-3": [],
-    },
-  };
 }
 
-function Avatar({ name, src, size = "h-9 w-9" }) {
-  return (
-    <div
-      className={`${size} flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-cyan-700 text-xs font-bold text-white`}
-    >
-      {src ? (
-        <img
-          src={src}
-          alt={`${name} profile`}
-          className="h-full w-full object-cover"
-        />
-      ) : (
-        getInitials(name)
-      )}
-    </div>
-  );
+function formatMessage(item, currentUserId) {
+  const sentAt = new Date(item.created_at)
+
+  return {
+    id: item.id,
+    group_id: item.group_id,
+    sender_id: item.sender_id,
+    created_at: item.created_at,
+    name: item.sender_name || 'User',
+    avatar: item.sender_id === currentUserId ? '👨🏽' : '👤',
+    color: item.sender_id === currentUserId ? 'blue' : 'green',
+    text: item.message,
+    reactions: item.reactions || [],
+    time: Number.isNaN(sentAt.getTime())
+      ? ''
+      : sentAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+  }
+}
+
+function formatGroup(group) {
+  return {
+    ...group,
+    icon: '💬',
+    members: group.member_count || 1,
+    unread: 0,
+    online: true,
+  }
+}
+
+function mergeMessages(existing, incoming) {
+  const byId = new Map(existing.map(item => [String(item.id), item]))
+  incoming.forEach(item => byId.set(String(item.id), item))
+
+  return [...byId.values()].sort(
+    (left, right) =>
+      new Date(left.created_at).getTime() - new Date(right.created_at).getTime()
+  )
+}
+
+function playNotificationSound() {
+  if (typeof window.AudioContext !== 'function') return
+
+  const context = new window.AudioContext()
+  const oscillator = context.createOscillator()
+  const volume = context.createGain()
+  const now = context.currentTime
+
+  oscillator.frequency.setValueAtTime(660, now)
+  volume.gain.setValueAtTime(0.08, now)
+  volume.gain.exponentialRampToValueAtTime(0.001, now + 0.18)
+  oscillator.connect(volume)
+  volume.connect(context.destination)
+  oscillator.start(now)
+  oscillator.stop(now + 0.18)
+  oscillator.addEventListener('ended', () => context.close(), { once: true })
 }
 
 export default function GroupChat() {
-  const [chatData, setChatData] = useState(loadChat);
-  const [currentUser, setCurrentUser] = useState(getCurrentUser);
+  const navigate = useNavigate()
+  const [currentUser] = useState(readSessionUser)
+  const token = sessionStorage.getItem('impanolink_token')
+  const settingsStorageKey = `impanolink_chat_settings_${currentUser?.id || currentUser?.email || 'user'}`
+  const mutedStorageKey = `impanolink_muted_groups_${currentUser?.id || currentUser?.email || 'user'}`
+  const userSettingsFallback = {
+    ...defaultSettings,
+    displayName: currentUser?.full_name || 'ImpanoLink User',
+  }
+  const [activeTab, setActiveTab] = useState('chat')
+  const [activeCall, setActiveCall] = useState(null) // 'Voice Call' | 'Video Call' | null
+  const [groups, setGroups] = useState([])
+  const [activeGroup, setActiveGroup] = useState(null)
+  const [messages, setMessages] = useState([])
+  const [groupMembers, setGroupMembers] = useState([])
+  const [onlineUserIds, setOnlineUserIds] = useState([])
+  const [userSettings, setUserSettings] = useState(() =>
+    readSettings(settingsStorageKey, userSettingsFallback)
+  )
+  const [message, setMessage] = useState('')
+  const [search, setSearch] = useState('')
+  const [memberEmail, setMemberEmail] = useState('')
+  const [isLoadingGroups, setIsLoadingGroups] = useState(true)
+  const [isLoadingMessages, setIsLoadingMessages] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
+  const [connectionState, setConnectionState] = useState('connecting')
+  const [notice, setNotice] = useState('')
+  const [notifications, setNotifications] = useState([])
+  const [showInfo, setShowInfo] = useState(true)
+  const [showCreate, setShowCreate] = useState(false)
+  const [newGroup, setNewGroup] = useState('')
+  const [showProfile, setShowProfile] = useState(null)
+  const [showMenu, setShowMenu] = useState(false)
+  const [showEmoji, setShowEmoji] = useState(false)
+  const [showStickers, setShowStickers] = useState(false)
+  const [showSidebar, setShowSidebar] = useState(false)
+  const [showAddMembers, setShowAddMembers] = useState(false)
+  const [showGroupDetails, setShowGroupDetails] = useState(false)
+  const [showGroupActions, setShowGroupActions] = useState(false)
+  const [mutedGroups, setMutedGroups] = useState(() =>
+    readSettings(mutedStorageKey, {})
+  )
+  const socketRef = useRef(null)
 
-  const [selectedGroupId, setSelectedGroupId] =
-    useState("everyone");
-  const [message, setMessage] = useState("");
-  // VOICE MESSAGE STATES
-const [isRecording, setIsRecording] = useState(false);
-const [audioBlob, setAudioBlob] = useState(null);
-const [audioPreview, setAudioPreview] = useState("");
-const [mediaRecorder, setMediaRecorder] = useState(null);
-const [recordingSeconds, setRecordingSeconds] = useState(0);
-useEffect(() => {
-  if (!isRecording) return;
+  const filteredGroups = groups.filter(group =>
+    group.name.toLowerCase().includes(search.toLowerCase())
+  )
+  const selectedGroup = activeGroup || {
+    id: null,
+    name: 'Select a group',
+    icon: '💬',
+    members: 0,
+  }
+  const muted = Boolean(mutedGroups[activeGroup?.id])
 
-  const timer = setInterval(() => {
-    setRecordingSeconds((seconds) => seconds + 1);
-  }, 1000);
+  const handleRequestError = useCallback(error => {
+    setNotice(error.message)
 
-  return () => clearInterval(timer);
-}, [isRecording]);
-  const [selectedFiles, setSelectedFiles] = useState([]);
-  const [newGroupName, setNewGroupName] = useState("");
-  const [showGroupForm, setShowGroupForm] = useState(false);
+    if (error.status === 401) {
+      sessionStorage.removeItem('impanolink_token')
+      sessionStorage.removeItem('impanolink_user')
+      navigate('/login', { replace: true })
+    }
+  }, [navigate])
 
-
-  const [statuses, setStatuses] = useState(() =>
-    readJSON(STATUS_KEY, [])
-  );
-  const [showStatusForm, setShowStatusForm] = useState(false);
-  const [statusText, setStatusText] = useState("");
-  const [statusImage, setStatusImage] = useState(null);
-  const [viewingStatus, setViewingStatus] = useState(null);
-
-  const [showSettings, setShowSettings] = useState(false);
-  const [notificationsEnabled, setNotificationsEnabled] =
-    useState(
-      () =>
-        readJSON(SETTINGS_KEY, { notifications: true })
-          .notifications
-    );
-
-  const [online, setOnline] = useState(true);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-
-  const groups = chatData.groups;
-
-  const selectedGroup =
-    groups.find((group) => group.id === selectedGroupId) ||
-    groups[0];
-
-  const messages = selectedGroup
-    ? chatData.messages[selectedGroup.id] || []
-    : [];
-
-
+  function selectTab(tab) {
+    setActiveTab(tab)
+    setShowSidebar(false)
+  }
 
   useEffect(() => {
-    try {
-      localStorage.setItem(CHAT_KEY, JSON.stringify(chatData));
-    } catch {
-      setError(
-        "Storage is full. Try removing large attachments."
-      );
-    }
-  }, [chatData]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STATUS_KEY, JSON.stringify(statuses));
-    } catch {
-      setError("Could not save status. Try a smaller image.");
-    }
-  }, [statuses]);
-
-  useEffect(() => {
-    localStorage.setItem(
-      SETTINGS_KEY,
-      JSON.stringify({
-        notifications: notificationsEnabled,
-      })
-    );
-  }, [notificationsEnabled]);
-
-  function chooseGroup(groupId) {
-    setSelectedGroupId(groupId);
-    setError("");
-    setNotice("");
-  }
-
-  async function handleProfileImage(event) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    if (!file.type.startsWith("image/")) {
-      setError("Please choose an image for your profile.");
-      event.target.value = "";
-      return;
-    }
-
-    try {
-      const image = await readFile(file);
-
-      const updatedUser = {
-        ...currentUser,
-        avatar: image.data,
-      };
-
-      setCurrentUser(updatedUser);
-
-      // Save the photo in the current browser.
-      const storedUser =
-        readJSON(USER_KEY, null) ||
-        readJSON("impanolink_demo_user", {});
-
-      localStorage.setItem(
-        USER_KEY,
-        JSON.stringify({
-          ...storedUser,
-          fullName:
-            storedUser.fullName ||
-            storedUser.full_name ||
-            storedUser.name ||
-            currentUser.name,
-          email: storedUser.email || currentUser.email,
-          avatar: image.data,
-        })
-      );
-
-      setError("");
-      setNotice("Your profile picture has been saved.");
-
-    } catch (err) {
-      setError(err.message || "Could not save profile picture.");
-    }
-
-    event.target.value = "";
-  }
-
-  async function handleStatusImage(event) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    if (!file.type.startsWith("image/")) {
-      setError("Please choose an image for your status.");
-      event.target.value = "";
-      return;
-    }
-
-    try {
-      const image = await readFile(file);
-      setStatusImage(image);
-      setError("");
-    } catch (err) {
-      setError(err.message);
-    }
-
-    event.target.value = "";
-  }
-
-  function saveStatus(event) {
-    event.preventDefault();
-
-    if (!statusText.trim() && !statusImage) {
-      setError("Add text or choose a photo for your status.");
-      return;
-    }
-
-    const newStatus = {
-      id: `status-${Date.now()}`,
-      user_name: currentUser.name,
-      user_avatar: currentUser.avatar,
-      text: statusText.trim(),
-      image: statusImage,
-      created_at: new Date().toISOString(),
-    };
-
-    setStatuses((current) => [newStatus, ...current]);
-    setStatusText("");
-    setStatusImage(null);
-    setShowStatusForm(false);
-    setError("");
-    setNotice("Your status has been saved.");
-  }
-
-  async function handleMessageFiles(event) {
-    const files = Array.from(event.target.files || []);
-
-    try {
-      const uploaded = await Promise.all(files.map(readFile));
-
-      setSelectedFiles((current) => [
-        ...current,
-        ...uploaded,
-      ]);
-
-      setError("");
-    } catch (err) {
-      setError(err.message);
-    }
-
-    event.target.value = "";
-  }
-
-  function removeSelectedFile(fileId) {
-    setSelectedFiles((current) =>
-      current.filter((file) => file.id !== fileId)
-    );
-  }
-// START VOICE RECORDING
-async function startRecording() {
-  try {
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setError("Audio recording is not supported in this browser.");
-      return;
-    }
-
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: true,
-    });
-
-    const recorder = new MediaRecorder(stream);
-    const chunks = [];
-
-    recorder.ondataavailable = (event) => {
-      if (event.data.size > 0) {
-        chunks.push(event.data);
+    if (!token || !currentUser) {
+      const inviteCode = new URLSearchParams(window.location.search).get('invite')
+      if (inviteCode) {
+        sessionStorage.setItem('impanolink_pending_invite', inviteCode)
       }
-    };
-
-    recorder.onstop = () => {
-      const blob = new Blob(chunks, {
-        type: recorder.mimeType || "audio/webm",
-      });
-
-      const audioUrl = URL.createObjectURL(blob);
-
-      setAudioBlob(blob);
-      setAudioPreview(audioUrl);
-
-      stream.getTracks().forEach((track) => track.stop());
-    };
-
-    recorder.start();
-    setMediaRecorder(recorder);
-    setIsRecording(true);
-    setError("");
-    setNotice("Recording started.");
-  } catch (err) {
-    setError("Microphone access was denied or unavailable.");
-  }
-}
-
-// STOP VOICE RECORDING
-function stopRecording() {
-  if (mediaRecorder && mediaRecorder.state === "recording") {
-    mediaRecorder.stop();
-    setIsRecording(false);
-    setNotice("Recording completed. Preview your audio.");
-  }
-}
-
-// REMOVE VOICE RECORDING
-function removeRecording() {
-  if (audioPreview) {
-    URL.revokeObjectURL(audioPreview);
-  }
-
-  setAudioBlob(null);
-  setAudioPreview("");
-  setNotice("");
-}
-
-async function sendMessage(event) {
-  event.preventDefault();
-
-  if (!message.trim() && selectedFiles.length === 0 && !audioBlob) {
-    setError("Write a message or attach a file first.");
-    return;
-  }
-
-  if (!selectedGroup) return;
-
-  try {
-    let audioFile = null;
-
-    // CONVERT AUDIO TO DATA URL
-    if (audioBlob) {
-      audioFile = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-
-        reader.onloadend = () => {
-          resolve({
-            id: `audio-${Date.now()}`,
-            name: `voice-${Date.now()}.webm`,
-            type: audioBlob.type || "audio/webm",
-            data: reader.result,
-          });
-        };
-
-        reader.onerror = reject;
-        reader.readAsDataURL(audioBlob);
-      });
+      navigate('/login', { replace: true })
+      return
     }
 
-    const newMessage = {
-      id: `message-${Date.now()}`,
-      sender_name: currentUser.name,
-      sender_avatar: currentUser.avatar,
-      message: message.trim(),
-      created_at: new Date().toISOString(),
-      files: audioFile
-        ? [...selectedFiles, audioFile]
-        : selectedFiles,
-    };
+    let isMounted = true
+    const loadGroups = async () => {
+      setIsLoadingGroups(true)
+      const inviteCode = new URLSearchParams(window.location.search).get('invite')
+      let joinedGroupId = null
 
-    setChatData((current) => ({
-      ...current,
-      messages: {
-        ...current.messages,
-        [selectedGroup.id]: [
-          ...(current.messages[selectedGroup.id] || []),
-          newMessage,
-        ],
-      },
-    }));
+      if (inviteCode) {
+        try {
+          const joinResult = await apiRequest('/api/chat/groups/join', {
+            method: 'POST',
+            body: { invite_code: inviteCode },
+          })
+          joinedGroupId = joinResult.group.id
+          if (isMounted) setNotice('You joined the group.')
+        } catch (error) {
+          if (isMounted) handleRequestError(error)
+        }
+      }
 
-    setMessage("");
-    setSelectedFiles([]);
-    setAudioBlob(null);
+      try {
+        const result = await apiRequest('/api/chat/groups')
+        if (!isMounted) return
 
-    if (audioPreview) {
-      URL.revokeObjectURL(audioPreview);
-      setAudioPreview("");
+        const loadedGroups = (result.groups || []).map(formatGroup)
+        setGroups(loadedGroups)
+        setActiveGroup(previous =>
+          loadedGroups.find(group => group.id === joinedGroupId) ||
+          loadedGroups.find(group => group.id === previous?.id) ||
+          loadedGroups[0] ||
+          null
+        )
+        if (inviteCode) navigate('/chat', { replace: true })
+      } catch (error) {
+        if (isMounted) handleRequestError(error)
+      } finally {
+        if (isMounted) setIsLoadingGroups(false)
+      }
     }
 
-    setRecordingSeconds(0);
-    setError("");
-    setNotice("");
-  } catch (error) {
-    setError("Could not send the voice message. Please try again.");
-  }
-}
+    loadGroups()
+    return () => {
+      isMounted = false
+    }
+  }, [token, currentUser, handleRequestError, navigate])
 
+  useEffect(() => {
+    if (!token || !currentUser) return undefined
+    let isMounted = true
 
-  function createGroup(event) {
-    event.preventDefault();
+    apiRequest('/api/auth/me')
+      .then(result => {
+        if (!isMounted) return
+        const serverSettings = result.user?.chat_settings || {}
+        setUserSettings(previous => ({
+          ...previous,
+          ...serverSettings,
+          displayName:
+            serverSettings.displayName ||
+            result.user?.full_name ||
+            previous.displayName,
+        }))
+        const languageCode =
+          serverSettings.language === 'English' ? 'en' : 'rw'
+        i18n.changeLanguage(languageCode)
+        localStorage.setItem('impanolink_language', languageCode)
+      })
+      .catch(error => {
+        if (isMounted) handleRequestError(error)
+      })
 
-    const name = newGroupName.trim();
+    return () => {
+      isMounted = false
+    }
+  }, [token, currentUser, handleRequestError])
 
-    if (!name) {
-      setError("Enter a group name.");
-      return;
+  useEffect(() => {
+    if (!activeGroup?.id || !token) {
+      return
     }
 
-    if (
-      groups.some(
-        (group) =>
-          group.name.toLowerCase() === name.toLowerCase()
+    let isMounted = true
+
+    const loadGroupData = async () => {
+      setIsLoadingMessages(true)
+      try {
+        const [messageResult, memberResult] = await Promise.all([
+          apiRequest(`/api/chat/groups/${activeGroup.id}/messages`),
+          apiRequest(`/api/chat/groups/${activeGroup.id}/members`),
+        ])
+
+        if (!isMounted) return
+
+        const loadedMessages = (messageResult.messages || []).map(item =>
+          formatMessage(item, currentUser?.id)
+        )
+        setMessages(previous => mergeMessages(previous, loadedMessages))
+        setGroupMembers(memberResult.members || [])
+      } catch (error) {
+        if (isMounted) handleRequestError(error)
+      } finally {
+        if (isMounted) setIsLoadingMessages(false)
+      }
+    }
+
+    loadGroupData()
+    return () => {
+      isMounted = false
+    }
+  }, [activeGroup?.id, currentUser?.id, handleRequestError, token])
+
+  useEffect(() => {
+    if (!activeGroup?.id || !token) return undefined
+
+    const groupId = activeGroup.id
+    const socket = io(API_BASE_URL, { auth: { token } })
+    socketRef.current = socket
+
+    socket.on('connect', () => {
+      setConnectionState('connected')
+      socket.emit('group:join', groupId, result => {
+        if (result?.error) {
+          setConnectionState('error')
+          setNotice(result.error)
+          return
+        }
+        setOnlineUserIds(result.online_user_ids || [])
+
+        apiRequest(`/api/chat/groups/${groupId}/messages`)
+          .then(messageResult => {
+            const restoredMessages = (messageResult.messages || []).map(item =>
+              formatMessage(item, currentUser?.id)
+            )
+            setMessages(previous => mergeMessages(previous, restoredMessages))
+          })
+          .catch(handleRequestError)
+      })
+    })
+
+    socket.on('group:message', item => {
+      if (item.group_id !== groupId) return
+      const incomingMessage = formatMessage(item, currentUser?.id)
+      setMessages(previous => mergeMessages(previous, [incomingMessage]))
+      if (
+        item.sender_id !== currentUser?.id &&
+        userSettings.notifications &&
+        !mutedGroups[groupId]
+      ) {
+        if (userSettings.sounds) playNotificationSound()
+        setNotifications(previous => [
+          {
+            id: item.id,
+            groupId,
+            groupName: activeGroup.name,
+            text: item.message,
+            createdAt: item.created_at,
+          },
+          ...previous,
+        ].slice(0, 30))
+      }
+    })
+
+    socket.on('group:presence', update => {
+      if (update.online) {
+        setOnlineUserIds(previous =>
+          previous.includes(update.user_id)
+            ? previous
+            : [...previous, update.user_id]
+        )
+      } else {
+        setOnlineUserIds(previous =>
+          previous.filter(userId => userId !== update.user_id)
+        )
+      }
+    })
+
+    socket.on('group:members:updated', update => {
+      setGroups(previous =>
+        previous.map(group =>
+          group.id === update.id
+            ? { ...group, members: update.member_count }
+            : group
+        )
       )
-    ) {
-      setError("A group with this name already exists.");
-      return;
+      setActiveGroup(previous =>
+        previous?.id === update.id
+          ? { ...previous, members: update.member_count }
+          : previous
+      )
+      apiRequest(`/api/chat/groups/${groupId}/members`)
+        .then(result => setGroupMembers(result.members || []))
+        .catch(handleRequestError)
+    })
+
+    socket.on('group:message:reactions', update => {
+      if (update.group_id !== groupId) return
+      setMessages(previous =>
+        previous.map(item =>
+          String(item.id) === String(update.message_id)
+            ? { ...item, reactions: update.reactions }
+            : item
+        )
+      )
+    })
+
+    socket.on('disconnect', () => setConnectionState('reconnecting'))
+    socket.on('connect_error', error => {
+      setConnectionState('offline')
+      setNotice(error.message)
+    })
+
+    return () => {
+      socket.emit('group:leave', groupId)
+      socket.disconnect()
+      if (socketRef.current === socket) socketRef.current = null
     }
+  }, [
+    activeGroup?.id,
+    activeGroup?.name,
+    currentUser?.id,
+    mutedGroups,
+    token,
+    handleRequestError,
+    userSettings.notifications,
+    userSettings.sounds,
+  ])
 
-    const group = {
-      id: `group-${Date.now()}`,
-      name,
-      member_count: 1,
-    };
+  async function postMessage(text) {
+    const trimmedMessage = text.trim()
+    if (!trimmedMessage || !activeGroup?.id) return
 
-    setChatData((current) => ({
-      groups: [...current.groups, group],
-      messages: {
-        ...current.messages,
-        [group.id]: [],
-      },
-    }));
-
-    setSelectedGroupId(group.id);
-    setNewGroupName("");
-    setShowGroupForm(false);
-    setError("");
-    setNotice("Demo group created.");
+    setIsSaving(true)
+    try {
+      const result = await apiRequest(
+        `/api/chat/groups/${activeGroup.id}/messages`,
+        { method: 'POST', body: { message: trimmedMessage } }
+      )
+      const savedMessage = formatMessage(result.data, currentUser?.id)
+      setMessages(previous => mergeMessages(previous, [savedMessage]))
+      setMessage('')
+      setShowEmoji(false)
+      setShowStickers(false)
+    } catch (error) {
+      handleRequestError(error)
+    } finally {
+      setIsSaving(false)
+    }
   }
 
-  async function enableBrowserNotifications() {
-    if (!("Notification" in window)) {
-      setError("This browser does not support notifications.");
-      return;
+  async function saveSettings(event) {
+    event.preventDefault()
+    setIsSaving(true)
+    try {
+      const result = await apiRequest('/api/auth/me/settings', {
+        method: 'PATCH',
+        body: userSettings,
+      })
+      setUserSettings(previous => ({ ...previous, ...result.settings }))
+      const languageCode =
+        result.settings.language === 'English' ? 'en' : 'rw'
+      i18n.changeLanguage(languageCode)
+      localStorage.setItem('impanolink_language', languageCode)
+      setNotice('Settings saved to your account.')
+    } catch (error) {
+      handleRequestError(error)
+    } finally {
+      setIsSaving(false)
     }
+  }
 
-    const permission =
-      await Notification.requestPermission();
+  function sendMessage(e) {
+    e.preventDefault()
+    postMessage(message)
+  }
 
-    if (permission === "granted") {
-      setNotificationsEnabled(true);
-      setNotice("Browser notifications are enabled.");
-      setError("");
-    } else {
-      setNotificationsEnabled(false);
-      setError("Notification permission was not granted.");
+  async function createGroup(e) {
+    e.preventDefault()
+    if (!newGroup.trim()) return
+
+    setIsSaving(true)
+    try {
+      const result = await apiRequest('/api/chat/groups', {
+        method: 'POST',
+        body: { name: newGroup.trim() },
+      })
+      const group = formatGroup(result.group)
+      setGroups(previous => [group, ...previous])
+      setActiveGroup(group)
+      setMessages([])
+      setGroupMembers([])
+      setOnlineUserIds([])
+      setMessage('')
+      setConnectionState('connecting')
+      setNewGroup('')
+      setShowCreate(false)
+      setNotice('Group created successfully.')
+    } catch (error) {
+      handleRequestError(error)
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function addMember(e) {
+    e.preventDefault()
+    if (!memberEmail.trim() || !activeGroup?.id) return
+
+    setIsSaving(true)
+    try {
+      const result = await apiRequest(
+        `/api/chat/groups/${activeGroup.id}/members`,
+        { method: 'POST', body: { email: memberEmail.trim() } }
+      )
+      setGroupMembers(previous =>
+        previous.some(member => member.id === result.member.id)
+          ? previous
+          : [...previous, result.member]
+      )
+      setGroups(previous =>
+        previous.map(group =>
+          group.id === result.group.id
+            ? { ...group, members: result.group.member_count }
+            : group
+        )
+      )
+      setActiveGroup(previous =>
+        previous?.id === result.group.id
+          ? { ...previous, members: result.group.member_count }
+          : previous
+      )
+      setMemberEmail('')
+      setNotice(`${result.member.name} added to the group.`)
+    } catch (error) {
+      handleRequestError(error)
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function shareGroup() {
+    if (!activeGroup?.id) return
+
+    try {
+      const result = await apiRequest(
+        `/api/chat/groups/${activeGroup.id}/invite`,
+        { method: 'POST' }
+      )
+      const link = `${window.location.origin}/chat?invite=${encodeURIComponent(result.invite_code)}`
+
+      if (navigator.share) {
+        await navigator.share({
+          title: activeGroup.name,
+          text: `Join ${activeGroup.name} on ImpanoLink`,
+          url: link,
+        })
+      } else {
+        await navigator.clipboard.writeText(link)
+        setNotice('Group invite link copied.')
+      }
+    } catch (error) {
+      if (error.name !== 'AbortError') handleRequestError(error)
+    }
+  }
+
+  function toggleGroupMute() {
+    if (!activeGroup?.id) return
+
+    const nextMuted = !muted
+    const nextMutedGroups = {
+      ...mutedGroups,
+      [activeGroup.id]: nextMuted,
+    }
+    setMutedGroups(previous => ({
+      ...previous,
+      [activeGroup.id]: nextMuted,
+    }))
+    try {
+      localStorage.setItem(mutedStorageKey, JSON.stringify(nextMutedGroups))
+    } catch {
+      setNotice('Mute preference could not be saved on this device.')
+      return
+    }
+    setNotice(nextMuted ? 'Group notifications muted.' : 'Group notifications enabled.')
+    setShowGroupActions(false)
+  }
+
+  async function leaveGroup() {
+    if (!activeGroup?.id) return
+    if (!window.confirm(`Leave ${activeGroup.name}?`)) return
+
+    try {
+      await apiRequest(`/api/chat/groups/${activeGroup.id}/members/me`, {
+        method: 'DELETE',
+      })
+      const remainingGroups = groups.filter(group => group.id !== activeGroup.id)
+      setGroups(remainingGroups)
+      setActiveGroup(remainingGroups[0] || null)
+      setMessages([])
+      setGroupMembers([])
+      setOnlineUserIds([])
+      setMessage('')
+      setShowGroupActions(false)
+      setShowMenu(false)
+      setNotice(`You left ${activeGroup.name}.`)
+    } catch (error) {
+      handleRequestError(error)
+    }
+  }
+
+
+  function showCall(type) {
+    setActiveCall(type === 'video' ? 'Video Call' : 'Voice Call')
+  }
+
+  function selectGroup(group) {
+    setActiveGroup(group)
+    setMessages([])
+    setGroupMembers([])
+    setOnlineUserIds([])
+    setMessage('')
+    setConnectionState('connecting')
+    setShowInfo(false)
+    setShowSidebar(false)
+    setActiveTab('chat')
+    setNotice('')
+  }
+
+  function logout() {
+    sessionStorage.removeItem('impanolink_token')
+    sessionStorage.removeItem('impanolink_user')
+    navigate('/login', { replace: true })
+  }
+
+  async function addReaction(id, emoji) {
+    if (!activeGroup?.id) return
+
+    try {
+      const result = await apiRequest(
+        `/api/chat/groups/${activeGroup.id}/messages/${id}/reactions`,
+        { method: 'POST', body: { emoji } }
+      )
+      setMessages(previous =>
+        previous.map(item =>
+          String(item.id) === String(result.message_id)
+            ? { ...item, reactions: result.reactions }
+            : item
+        )
+      )
+    } catch (error) {
+      handleRequestError(error)
     }
   }
 
   return (
-    <main
-      className="relative min-h-screen overflow-hidden px-3 py-5 text-slate-100 sm:px-6"
-      style={{
-        backgroundColor: "#061225",
-        backgroundImage: `
-          radial-gradient(circle at 15% 20%, rgba(34,211,238,0.15) 0 2px, transparent 3px),
-          radial-gradient(circle at 75% 35%, rgba(96,165,250,0.18) 0 2px, transparent 3px),
-          radial-gradient(circle at 45% 75%, rgba(34,211,238,0.12) 0 2px, transparent 3px),
-          radial-gradient(circle at 85% 85%, rgba(96,165,250,0.16) 0 2px, transparent 3px),
-          linear-gradient(135deg, #061225, #0b1d38 55%, #07172b)
-        `,
-        backgroundSize:
-          "140px 140px, 190px 190px, 170px 170px, 220px 220px, cover",
-      }}
-    >
-      <div className="mx-auto max-w-7xl">
-        {/* HEADER */}
-        <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
+    <main className="group-chat-page">
+
+      {/* LEFT SIDEBAR */}
+      <aside className={`chat-sidebar ${showSidebar ? 'mobile-open' : ''}`}>
+        <Link className="chat-brand" to="/" aria-label="Return to ImpanoLink home">
+          <div className="brand-logo"><Handshake size={34} /></div>
           <div>
-            <p className="text-sm font-semibold uppercase tracking-[0.2em] text-cyan-400">
-              ImpanoLink Community
-            </p>
-            <h1 className="mt-1 text-2xl font-bold sm:text-3xl">
-              Groups & Chat
-            </h1>
-            <p className="mt-1 text-sm text-slate-400">
-              Connect, share your skills, and discover opportunities.
-            </p>
+            <h1>Impano<span>Link</span></h1>
+            <p>Connecting Skills with Opportunities</p>
           </div>
+        </Link>
 
-          <div className="flex items-center gap-2">
+        <div className="chat-search">
+          <Search size={19} />
+          <input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search groups..."
+          />
+        </div>
+
+        <nav className="chat-navigation">
+          <button
+            className={`nav-item ${activeTab === 'chat' ? 'active' : ''}`}
+            onClick={() => selectTab('chat')}
+          >
+            <Users size={21} /> All Groups <span>{groups.length}</span>
+          </button>
+          <button
+            className={`nav-item ${activeTab === 'dm' ? 'active' : ''}`}
+            onClick={() => selectTab('dm')}
+          >
+            <MessageCircle size={21} /> Direct Messages
+          </button>
+          <button
+            className={`nav-item ${activeTab === 'notif' ? 'active' : ''}`}
+            onClick={() => selectTab('notif')}
+          >
+            <Bell size={21} /> Notifications
+            {notifications.length > 0 && <span>{notifications.length}</span>}
+          </button>
+          <button
+            className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
+            onClick={() => selectTab('settings')}
+          >
+            <Settings size={21} /> Settings
+          </button>
+          <button
+            className={`nav-item ${activeTab === 'help' ? 'active' : ''}`}
+            onClick={() => selectTab('help')}
+          >
+            <HelpCircle size={21} /> Help & Support
+          </button>
+        </nav>
+
+        <button className="create-group-button" onClick={() => setShowCreate(true)}>
+          <Plus size={22} /> Create Group
+        </button>
+
+        <h3 className="your-groups-title">Your Groups</h3>
+
+        <div className="group-list">
+          {filteredGroups.map(group => (
             <button
-              type="button"
-              onClick={() => setShowSettings(true)}
-              aria-label="Open settings"
-              className="rounded-xl border border-slate-700 p-3 hover:bg-slate-800"
+              key={group.id}
+              onClick={() => selectGroup(group)}
+              className={`group-list-item ${activeGroup?.id === group.id ? 'selected' : ''}`}
             >
-              <Settings size={20} />
-            </button>
-
-            <div className="flex items-center gap-2 rounded-xl border border-slate-700 px-3 py-2">
-              <label
-                className="group relative cursor-pointer"
-                title="Change profile picture"
-              >
-                <Avatar
-                  name={currentUser.name}
-                  src={currentUser.avatar}
-                  size="h-10 w-10"
-                />
-                <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/60 opacity-0 transition group-hover:opacity-100">
-                  <Camera size={17} />
-                </span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handleProfileImage}
-                  className="hidden"
-                />
-              </label>
-
-              <div>
-                <p className="max-w-32 truncate text-sm font-semibold">
-                  {currentUser.name}
-                </p>
-                <p className="flex items-center gap-1 text-xs text-slate-400">
-                  <Circle
-                    size={8}
-                    fill={online ? "#22c55e" : "#8b6474"}
-                    className="text-transparent"
-                  />
-                  {online ? "Online" : "Offline"}
-                </p>
+              <div className="group-list-icon">{group.icon}</div>
+              <div className="group-list-text">
+                <strong>{group.name}</strong>
+                <small>
+                  {group.members} {group.members === 1 ? 'member' : 'members'}
+                </small>
               </div>
-            </div>
+            </button>
+          ))}
+
+          {isLoadingGroups && <p className="empty-groups">Loading groups...</p>}
+          {!isLoadingGroups && filteredGroups.length === 0 && (
+            <p className="empty-groups">
+              {search ? 'Nta group yabonetse.' : 'You have not joined a group yet.'}
+            </p>
+          )}
+        </div>
+
+        <button className="nav-item sign-out-button" onClick={logout}>
+          <LogOut size={20} /> Sign out
+        </button>
+      </aside>
+      {showSidebar && (
+        <button
+          type="button"
+          className="mobile-sidebar-overlay"
+          aria-label="Close navigation"
+          onClick={() => setShowSidebar(false)}
+        />
+      )}
+
+      {/* MAIN CHAT */}
+      <section className="chat-main">
+        {activeTab === 'chat' ? (
+          <>
+        <header className="chat-header">
+          <button
+            className="mobile-back"
+            onClick={() => setShowSidebar(true)}
+            aria-label="Open navigation"
+          >
+            <ArrowLeft size={20} />
+          </button>
+
+          <div className="header-group-icon">{selectedGroup.icon}</div>
+
+          <div className="header-group-details">
+            <h2>{selectedGroup.name}</h2>
+            <p>
+              {selectedGroup.members} {selectedGroup.members === 1 ? 'member' : 'members'} ·
+              {' '}{onlineUserIds.length} online
+              {activeGroup &&
+                ` · ${
+                  connectionState === 'connected'
+                    ? 'Live'
+                    : connectionState === 'offline'
+                      ? 'Offline'
+                      : connectionState === 'error'
+                        ? 'Connection error'
+                      : 'Connecting...'
+                }`}
+            </p>
           </div>
+
+          <div className="header-actions">
+            <button onClick={() => showCall('voice')} title="Voice Call" disabled={!activeGroup}>
+              <Phone size={20} /> <span>Voice Call</span>
+            </button>
+            <button onClick={() => showCall('video')} title="Video Call" disabled={!activeGroup}>
+              <Video size={20} /> <span>Video Call</span>
+            </button>
+            <button className="more-button" onClick={() => setShowMenu(!showMenu)} disabled={!activeGroup}>
+              <MoreVertical size={22} />
+            </button>
+          </div>
+
+          {showMenu && (
+            <div className="chat-dropdown">
+              <button onClick={() => {
+                if (window.matchMedia('(max-width: 650px)').matches) {
+                  setShowGroupDetails(true)
+                } else {
+                  setShowInfo(!showInfo)
+                }
+                setShowMenu(false)
+              }}>
+                <Info size={17} /> Group Info
+              </button>
+              <button onClick={() => { setShowAddMembers(true); setShowMenu(false) }}><UserPlus size={17} /> Add Members</button>
+              <button onClick={() => { setShowGroupDetails(true); setShowMenu(false) }}><Info size={17} /> Group Details</button>
+              <button onClick={toggleGroupMute}><Bell size={17} /> {muted ? 'Unmute Group' : 'Mute Group'}</button>
+              <button onClick={() => { setShowMenu(false); shareGroup() }}><Share2 size={17} /> Share Group</button>
+              <button onClick={() => { setShowMenu(false); leaveGroup() }}><LogOut size={17} /> Leave Group</button>
+            </div>
+          )}
         </header>
 
-        {error && (
-          <div
-            role="alert"
-            className="mb-4 flex items-center justify-between rounded-xl border border-red-800 bg-red-950/50 p-3 text-sm text-red-200"
-          >
-            <span>{error}</span>
-            <button
-              type="button"
-              onClick={() => setError("")}
-              aria-label="Dismiss error"
+        <div className="messages-area">
+          <div className="date-divider"><span>Today</span></div>
+
+          {isLoadingMessages && <p className="empty-groups">Loading messages...</p>}
+          {!isLoadingMessages && messages.length === 0 && activeGroup && (
+            <p className="empty-groups">No messages yet. Start the conversation.</p>
+          )}
+
+          {messages.map(item => (
+            <div
+              key={item.id}
+              className={`message-row ${item.sender_id === currentUser?.id ? 'own-message' : ''}`}
             >
-              <X size={18} />
-            </button>
-          </div>
-        )}
-
-        {notice && (
-          <div className="mb-4 rounded-xl border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">
-            {notice}
-          </div>
-        )}
-
-        {/* STATUS ROW */}
-        <section className="mb-6 rounded-2xl border border-slate-800 bg-slate-900 p-4">
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <div>
-              <h2 className="font-bold">Stories & Status</h2>
-              <p className="text-xs text-slate-400">
-                Share a moment with the community.
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                setShowStatusForm(true);
-                setError("");
-                setNotice("");
-              }}
-              className="flex items-center gap-2 rounded-xl bg-cyan-600 px-3 py-2 text-sm font-semibold hover:bg-cyan-500"
-            >
-              <Plus size={17} />
-              Add Status
-            </button>
-          </div>
-
-          <div className="flex gap-4 overflow-x-auto pb-2">
-            <button
-              type="button"
-              onClick={() => setShowStatusForm(true)}
-              className="flex w-20 shrink-0 flex-col items-center gap-2"
-            >
-              <span className="flex h-16 w-16 items-center justify-center rounded-full border-2 border-dashed border-cyan-400 bg-slate-800 text-cyan-300">
-                <Plus size={26} />
-              </span>
-              <span className="max-w-20 truncate text-xs">
-                Your Status
-              </span>
-            </button>
-
-            {statuses.map((status) => (
               <button
-                type="button"
-                key={status.id}
-                onClick={() => setViewingStatus(status)}
-                className="flex w-20 shrink-0 flex-col items-center gap-2"
+                className={`message-avatar avatar-${item.color}`}
+                onClick={() =>
+                  setShowProfile(
+                    groupMembers.find(member => member.id === item.sender_id) || {
+                      name: item.name,
+                      avatar: item.avatar,
+                    }
+                  )
+                }
+                title={`View ${item.name} profile`}
               >
-                <span className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border-2 border-cyan-400 bg-slate-800 p-1">
-                  {status.image ? (
-                    <img
-                      src={status.image.data}
-                      alt=""
-                      className="h-full w-full rounded-full object-cover"
-                    />
-                  ) : (
-                    <Avatar
-                      name={status.user_name}
-                      src={status.user_avatar}
-                      size="h-full w-full"
-                    />
-                  )}
-                </span>
-                <span className="max-w-20 truncate text-xs">
-                  {status.user_name}
-                </span>
+                {item.avatar}
               </button>
-            ))}
-          </div>
-        </section>
 
-        <div className="grid gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
-          
-          <aside className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="font-bold">Groups</h2>
-              <Users size={19} className="text-cyan-400" />
-            </div>
+              <div className="message-content">
+                <div className="message-bubble">
+                  <strong className={`sender-${item.color}`}>{item.name}</strong>
+                  {item.sticker ? (
+                    <div className="sent-sticker">{item.sticker}</div>
+                  ) : (
+                    <p>{item.text}</p>
+                  )}
 
-            {showGroupForm && (
-              <form
-                onSubmit={createGroup}
-                className="mb-4 space-y-2"
-              >
-                <input
-                  value={newGroupName}
-                  onChange={(event) =>
-                    setNewGroupName(event.target.value)
-                  }
-                  placeholder="New group name"
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm outline-none focus:border-cyan-500"
-                />
-                <div className="flex gap-2">
-                  <button
-                    type="submit"
-                    className="flex-1 rounded-lg bg-cyan-600 px-3 py-2 text-sm font-semibold"
-                  >
-                    Create
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowGroupForm(false)}
-                    className="rounded-lg bg-slate-800 px-3 py-2 text-sm"
-                  >
-                    Cancel
-                  </button>
+                  <time>{item.time}</time>
                 </div>
-              </form>
-            )}
 
-            <div className="space-y-2">
-              {groups.map((group) => (
+                {item.reactions?.length > 0 && (
+                  <div className="message-reactions">
+                    {item.reactions.map(reaction => (
+                      <button
+                        key={reaction.emoji}
+                        className={reaction.reacted ? 'reacted' : ''}
+                        onClick={() => addReaction(item.id, reaction.emoji)}
+                        aria-label={`${reaction.emoji} reaction, ${reaction.count} total`}
+                      >
+                        {reaction.emoji} {reaction.count}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="quick-reactions">
+                  {['❤️', '😂', '👍', '🔥'].map(emoji => (
+                    <button key={emoji} onClick={() => addReaction(item.id, emoji)}>
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ))}
+
+        </div>
+
+        {/* MESSAGE INPUT */}
+
+{showStickers && (
+  <div className="sticker-picker">
+    <div className="sticker-picker-header">
+      <div>
+        <h3>Choose a Sticker</h3>
+        <p>Hitamo sticker wohereza muri group.</p>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => setShowStickers(false)}
+      >
+        <X size={20} />
+      </button>
+    </div>
+
+    <div className="sticker-grid">
+      {stickers.map((sticker, index) => (
+        <button
+          type="button"
+          key={`${sticker}-${index}`}
+          className="sticker-item"
+          onClick={() => postMessage(sticker)}
+        >
+          {sticker}
+        </button>
+      ))}
+    </div>
+  </div>
+)}
+
+        <form className="message-composer" onSubmit={sendMessage}>
+          <button type="button" className="composer-icon" onClick={() => setShowEmoji(!showEmoji)}>
+            <Smile size={23} />
+          </button>
+
+          {showEmoji && (
+            <div className="emoji-picker">
+              {['😀', '😂', '❤️', '😍', '👍', '🔥', '👏', '🎉', '🙏'].map(emoji => (
                 <button
                   type="button"
-                  key={group.id}
-                  onClick={() => chooseGroup(group.id)}
-                  className={`flex w-full items-center gap-3 rounded-xl p-3 text-left transition ${
-                    selectedGroupId === group.id
-                      ? "bg-cyan-950 text-cyan-200 ring-1 ring-cyan-700"
-                      : "hover:bg-slate-800"
-                  }`}
+                  key={emoji}
+                  onClick={() => {
+                    setMessage(prev => prev + emoji)
+                    setShowEmoji(false)
+                  }}
                 >
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-800">
-                    {group.id === "everyone" ? (
-                      <Users size={20} />
-                    ) : (
-                      <MessageCircle size={20} />
-                    )}
-                  </span>
-
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold">
-                      {group.name}
-                    </span>
-                    <span className="text-xs text-slate-400">
-                      {group.id === "everyone"
-                        ? "Community group"
-                        : `${group.member_count} members`}
-                    </span>
-                  </span>
+                  {emoji}
                 </button>
               ))}
             </div>
+          )}
 
-            <button
-              type="button"
-              onClick={() =>
-                setShowGroupForm((value) => !value)
+          <input
+            value={message}
+            onChange={e => setMessage(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                if (userSettings.enterToSend) sendMessage(e)
               }
-              className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-slate-600 px-3 py-3 text-sm font-semibold text-slate-300 hover:border-cyan-500 hover:text-cyan-300"
-            >
-              <Plus size={17} />
-              Create a Group
-            </button>
+            }}
+            placeholder="Type a message..."
+            disabled={!activeGroup || isSaving}
+          />
 
-            <p className="mt-4 text-xs leading-5 text-slate-500">
-              Demo mode: groups and messages are saved in this browser only.
-            </p>
-          </aside>
+          <button
+            type="button"
+            className="composer-icon"
+            onClick={() => setNotice('File sharing is not configured on the server yet.')}
+            title="File sharing is unavailable"
+          >
+            <Paperclip size={23} />
+          </button>
 
-          {/* CHAT AREA */}
-          <section className="flex min-h-[520px] flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
-            <div className="flex items-center gap-3 border-b border-slate-800 p-4">
-              <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-cyan-950 text-cyan-300">
-                <Users size={22} />
-              </span>
-              <div>
-                <h2 className="font-bold">
-                  {selectedGroup?.name || "Group Chat"}
-                </h2>
-                <p className="text-xs text-slate-400">
-                  {selectedGroupId === "everyone"
-                    ? "Welcome to the ImpanoLink community"
-                    : "Group conversation"}
-                </p>
-              </div>
-            </div>
+          <button
+            type="button"
+            className="composer-icon"
+            onClick={() => setNotice('Image sharing is not configured on the server yet.')}
+            title="Image sharing is unavailable"
+          >
+            <Image size={23} />
+          </button>
 
-            {/* MESSAGE LIST */}
-            <div className="flex-1 space-y-4 bg-slate-900 p-4">
-              {messages.length === 0 && (
-                <div className="flex min-h-64 flex-col items-center justify-center text-center">
-                  <span className="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-slate-800 text-cyan-300">
-                    <MessageCircle size={26} />
-                  </span>
-                  <h3 className="font-semibold">
-                    Start the conversation
-                  </h3>
-                  <p className="mt-1 max-w-xs text-sm text-slate-400">
-                    Be the first to share an idea or introduce yourself in this group.
-                  </p>
+          <button
+            type="button"
+            className="composer-icon"
+            onClick={() => setNotice('Voice messages need an audio storage service, which is not configured yet.')}
+            title="Voice messages are unavailable"
+          >
+            <Mic size={23} />
+          </button>
+
+          <button type="submit" className="send-button" disabled={!activeGroup || isSaving}>
+            <Send size={22} />
+          </button>
+        </form>
+          </>
+        ) : (
+          <section className="chat-tab-panel">
+            <header className="chat-header">
+              <button
+                className="mobile-back"
+                onClick={() => setShowSidebar(true)}
+                aria-label="Open navigation"
+              >
+                <ArrowLeft size={20} />
+              </button>
+              <h2>
+                {activeTab === 'dm' && 'Direct Messages'}
+                {activeTab === 'notif' && 'Notifications'}
+                {activeTab === 'settings' && 'Settings'}
+                {activeTab === 'help' && 'Help & Support'}
+              </h2>
+            </header>
+            <div className="messages-area">
+              {activeTab === 'settings' && (
+                <form
+                  className="settings-box"
+                  onSubmit={saveSettings}
+                >
+                  <label>
+                    Display name
+                    <input
+                      className="settings-input"
+                      value={userSettings.displayName}
+                      maxLength={100}
+                      onChange={event =>
+                        setUserSettings(previous => ({
+                          ...previous,
+                          displayName: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                  <label>
+                    Talent
+                    <input
+                      className="settings-input"
+                      value={userSettings.talent}
+                      maxLength={100}
+                      onChange={event =>
+                        setUserSettings(previous => ({
+                          ...previous,
+                          talent: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                  <label>
+                    Bio
+                    <textarea
+                      className="settings-input"
+                      value={userSettings.bio}
+                      maxLength={500}
+                      onChange={event =>
+                        setUserSettings(previous => ({
+                          ...previous,
+                          bio: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                  <label>
+                    Language
+                    <select
+                      className="settings-input"
+                      value={userSettings.language}
+                      onChange={event => {
+                        const language = event.target.value
+                        const languageCode = language === 'English' ? 'en' : 'rw'
+                        setUserSettings(previous => ({
+                          ...previous,
+                          language,
+                        }))
+                        i18n.changeLanguage(languageCode)
+                        try {
+                          localStorage.setItem('impanolink_language', languageCode)
+                        } catch {
+                          setNotice('Language preference could not be saved on this device.')
+                        }
+                      }}
+                    >
+                      <option>Kinyarwanda</option>
+                      <option>English</option>
+                    </select>
+                  </label>
+                  <label>
+                    Privacy
+                    <select
+                      className="settings-input"
+                      value={userSettings.privacy}
+                      onChange={event =>
+                        setUserSettings(previous => ({
+                          ...previous,
+                          privacy: event.target.value,
+                        }))
+                      }
+                    >
+                      <option>Everyone</option>
+                      <option>Group members</option>
+                      <option>Nobody</option>
+                    </select>
+                  </label>
+                  {[
+                    ['notifications', 'Notifications'],
+                    ['sounds', 'Sounds'],
+                    ['enterToSend', 'Enter to send'],
+                    ['onlineStatus', 'Show online status'],
+                  ].map(([key, label]) => (
+                    <div className="settings-row" key={key}>
+                      <span>{label}</span>
+                      <button
+                        type="button"
+                        className={`toggle-btn ${userSettings[key] ? 'on' : 'off'}`}
+                        aria-pressed={userSettings[key]}
+                        onClick={() =>
+                          setUserSettings(previous => ({
+                            ...previous,
+                            [key]: !previous[key],
+                          }))
+                        }
+                      >
+                        {userSettings[key] ? 'On' : 'Off'}
+                      </button>
+                    </div>
+                  ))}
+                  <button className="modal-submit" type="submit" disabled={isSaving}>
+                    Save settings
+                  </button>
+                  <button
+                    className="reset-settings-button"
+                    type="button"
+                    onClick={() => setUserSettings(userSettingsFallback)}
+                  >
+                    Reset to account defaults
+                  </button>
+                </form>
+              )}
+              {activeTab === 'notif' && (
+                <div className="settings-box">
+                  <h2>Recent group messages</h2>
+                  {notifications.length === 0 ? (
+                    <p>You are all caught up.</p>
+                  ) : (
+                    notifications.map(item => (
+                      <button
+                        className="settings-row notification-item"
+                        key={item.id}
+                        onClick={() => {
+                          const group = groups.find(entry => entry.id === item.groupId)
+                          if (group) selectGroup(group)
+                          setActiveTab('chat')
+                        }}
+                      >
+                        <span>
+                          <strong>{item.groupName}</strong>
+                          <br />
+                          {item.text}
+                        </span>
+                        <time>{new Date(item.createdAt).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}</time>
+                      </button>
+                    ))
+                  )}
                 </div>
               )}
-
-              {messages.map((item) => {
-                const isMine =
-                  item.sender_name === currentUser.name;
-
-                return (
-                  <div
-                    key={item.id}
-                    className={`flex items-start gap-3 ${
-                      isMine ? "flex-row-reverse" : ""
-                    }`}
+              {activeTab === 'dm' && (
+                <div className="settings-box">
+                  <h2>Direct messages</h2>
+                  <p>
+                    Direct messages are not available yet. Group conversations are
+                    shared in real time.
+                  </p>
+                  <button
+                    className="modal-submit"
+                    type="button"
+                    onClick={() => setActiveTab('chat')}
                   >
-                    <Avatar
-                      name={item.sender_name}
-                      src={item.sender_avatar}
-                    />
-
-                    <div
-                      className={`flex max-w-[85%] flex-col ${
-                        isMine ? "items-end" : "items-start"
-                      }`}
-                    >
-                      <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-slate-400">
-                        <span className="font-semibold text-slate-200">
-                          {item.sender_name}
-                        </span>
-                        <span>{formatTime(item.created_at)}</span>
-                      </div>
-
-                      <div
-                        className={`rounded-2xl px-4 py-3 text-sm ${
-                          isMine
-                            ? "rounded-tr-sm bg-cyan-700 text-white"
-                            : "rounded-tl-sm bg-slate-800 text-slate-100"
-                        }`}
-                      >
-                        {item.message && (
-                          <p className="whitespace-pre-wrap break-words">
-                            {item.message}
-                          </p>
-                        )}
-
-                    
-{item.files?.map((file) => (
-  <div key={file.id} className="mt-2">
-    {file.type?.startsWith("audio/") ? (
-      <audio
-        controls
-        preload="metadata"
-        src={file.data}
-        className="w-full max-w-xs"
-      />
-    ) : file.type?.startsWith("image/") ? (
-      <a
-        href={file.data}
-        target="_blank"
-        rel="noreferrer"
-      >
-        <img
-          src={file.data}
-          alt={file.name}
-          className="max-h-56 rounded-lg object-contain"
-        />
-      </a>
-    ) : (
-      <a
-        href={file.data}
-        download={file.name}
-        className="underline"
-      >
-        {file.name}
-      </a>
-    )}
-  </div>
-  ))}
-
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+                    Open group chats
+                  </button>
+                </div>
+              )}
+              {activeTab === 'help' && (
+                <div className="settings-box">
+                  <h2>Using ImpanoLink chat</h2>
+                  <p>Create a group, invite members by their account email, and send messages in real time.</p>
+                  <p>Messages are available to signed-in members of each group.</p>
+                  <a className="modal-submit" href="mailto:support@impanolink.com">
+                    Contact support
+                  </a>
+                </div>
+              )}
             </div>
-
-            {/* SELECTED FILES */}
-            {selectedFiles.length > 0 && (
-              <div className="flex flex-wrap gap-2 border-t border-slate-800 px-4 pt-3">
-                {selectedFiles.map((file) => (
-                  <div
-                    key={file.id}
-                    className="flex items-center gap-2 rounded-lg bg-slate-800 px-3 py-2 text-xs"
-                  >
-                    <Paperclip size={14} />
-                    <span className="max-w-36 truncate">
-                      {file.name}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => removeSelectedFile(file.id)}
-                      aria-label={`Remove ${file.name}`}
-                    >
-                      <X size={14} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-      {/* AUDIO PREVIEW */}
-{audioPreview && (
-  <div className="flex flex-wrap items-center gap-3 border-t border-slate-800 p-3">
-    <audio
-      controls
-      src={audioPreview}
-      className="max-w-full"
-    />
-
-    <button
-      type="button"
-      onClick={removeRecording}
-      className="rounded-lg bg-red-600 px-3 py-2 text-sm text-white hover:bg-red-500"
-    >
-      Remove audio
-    </button>
-  </div>
-)}
-            {/* MESSAGE INPUT */}
-            <form
-              onSubmit={sendMessage}
-              className="flex items-end gap-2 border-t border-slate-800 p-3 sm:p-4"
-
-            >
-              {/* VOICE RECORDING BUTTON */}
-          <button
-        type="button"
-         onClick={isRecording ? stopRecording : startRecording}
-       title={isRecording ? "Stop recording" : "Start voice recording"}
-      className={`rounded-xl p-3 text-white transition ${
-      isRecording
-      ? "animate-pulse bg-red-600 hover:bg-red-500"
-      : "bg-slate-800 hover:bg-cyan-700"
-  }`}
->
-  {isRecording ? <MicOff size={20} /> : <Mic size={20} />}
-</button>
-{/* RECORDING TIMER */}
-     {isRecording && (
-        <span className="ml-2 rounded-lg bg-red-600/20 px-3 py-2 text-sm font-semibold text-red-400">
-          {String(Math.floor(recordingSeconds / 60)).padStart(2, "0")}:
-          {String(recordingSeconds % 60).padStart(2, "0")}
-      </span>
-     )}
-              <label className="cursor-pointer rounded-xl p-3 text-slate-400 hover:bg-slate-800 hover:text-cyan-300">
-                <Paperclip size={20} />
-                <input
-                  type="file"
-                  multiple
-                  accept="image/*,.pdf,.txt,.doc,.docx"
-                  onChange={handleMessageFiles}
-                  className="hidden"
-                />
-              </label>
-
-              <textarea
-                value={message}
-                onChange={(event) =>
-                  setMessage(event.target.value)
-                }
-                onKeyDown={(event) => {
-                  if (
-                    event.key === "Enter" &&
-                    !event.shiftKey
-                  ) {
-                    event.preventDefault();
-                    event.currentTarget.form.requestSubmit();
-                  }
-                }}
-                rows={1}
-                placeholder={`Message ${selectedGroup?.name || "group"}...`}
-                className="max-h-32 min-h-12 flex-1 resize-y rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 placeholder:text-slate-500 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20"
-              />
-
-              <button
-                type="submit"
-                aria-label="Send message"
-                className="rounded-xl bg-cyan-600 p-3 text-white hover:bg-cyan-500"
-              >
-                <Send size={20} />
-              </button>
-            </form>
           </section>
-        </div>
-      </div>
+        )}
+      </section>
 
-      {/* ADD STATUS MODAL */}
-      {showStatusForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <form
-            onSubmit={saveStatus}
-            className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl"
-          >
-            <div className="mb-4 flex items-center justify-between">
-              <div>
-                <h2 className="text-xl font-bold">
-                  Create Status
-                </h2>
-                <p className="mt-1 text-sm text-slate-400">
-                  Share a text update or a photo.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowStatusForm(false)}
-                aria-label="Close status form"
-                className="rounded-lg p-2 hover:bg-slate-800"
-              >
-                <X size={20} />
+      {/* RIGHT GROUP INFO */}
+      {showInfo && activeTab === 'chat' && activeGroup && (
+        <aside className="group-info-sidebar">
+          <button className="close-info" onClick={() => setShowInfo(false)}>
+            <X size={20} />
+          </button>
+
+          <div className="info-logo">{selectedGroup.icon}</div>
+          <h2>{selectedGroup.name}</h2>
+          <p className="info-subtitle">Connecting Skills with Opportunities</p>
+
+          <div className="info-actions">
+            <button onClick={() => setShowAddMembers(true)} disabled={!activeGroup}>
+              <UserPlus size={21} />
+              <span>Add</span>
+            </button>
+            <button onClick={shareGroup} disabled={!activeGroup}>
+              <Share2 size={21} />
+              <span>Share</span>
+            </button>
+            <button onClick={() => setShowGroupDetails(true)} disabled={!activeGroup}>
+              <Info size={21} />
+              <span>Info</span>
+            </button>
+            <button onClick={() => setShowGroupActions(!showGroupActions)} disabled={!activeGroup}>
+              <MoreVertical size={21} />
+              <span>More</span>
+            </button>
+          </div>
+
+          {showGroupActions && (
+            <div className="group-more-menu">
+              <button onClick={toggleGroupMute}>
+                🔔 {muted ? 'Unmute Group' : 'Mute Group'}
+              </button>
+              <button onClick={() => setShowGroupDetails(true)}>
+                ℹ️ Group Details
+              </button>
+              <button onClick={leaveGroup}>
+                🚪 Leave Group
               </button>
             </div>
+          )}
 
-            <div className="mb-4 flex items-center gap-3">
-              <Avatar
-                name={currentUser.name}
-                src={currentUser.avatar}
-                size="h-11 w-11"
-              />
-              <div>
-                <p className="font-semibold">
-                  {currentUser.name}
-                </p>
-                <p className="text-xs text-slate-400">
-                  Your status
-                </p>
-              </div>
+          <div className="info-section">
+            <h3>Members ({groupMembers.length})</h3>
+            <div className="group-members-list">
+              {groupMembers.map(member => (
+                <div className="group-member" key={member.id}>
+                  <span className="contact-avatar">👤</span>
+                  <span>{member.name}</span>
+                  {member.id === currentUser?.id && <small>You</small>}
+                  {member.id !== currentUser?.id && (
+                    <small>{onlineUserIds.includes(member.id) ? 'Online' : 'Offline'}</small>
+                  )}
+                </div>
+              ))}
             </div>
+          </div>
 
-            <textarea
-              value={statusText}
-              onChange={(event) =>
-                setStatusText(event.target.value)
-              }
-              rows={4}
-              placeholder="What would you like to share?"
-              className="w-full resize-y rounded-xl border border-slate-700 bg-slate-950 p-3 text-sm outline-none focus:border-cyan-500"
-            />
-
-            {statusImage && (
-              <div className="relative mt-3">
-                <img
-                  src={statusImage.data}
-                  alt="Status preview"
-                  className="max-h-56 w-full rounded-xl object-contain"
-                />
-                <button
-                  type="button"
-                  onClick={() => setStatusImage(null)}
-                  aria-label="Remove status image"
-                  className="absolute right-2 top-2 rounded-full bg-black/70 p-2"
-                >
-                  <X size={17} />
-                </button>
-              </div>
-            )}
-
-            <label className="mt-4 flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-700 p-3 text-sm hover:bg-slate-800">
-              <ImageIcon
-                size={19}
-                className="text-emerald-400"
-              />
-              Add a photo
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleStatusImage}
-                className="hidden"
-              />
-            </label>
-
+          <div className="info-section features-section">
+            <h3>Group Features</h3>
+            <button type="button" onClick={() => setShowStickers(!showStickers)}>
+              😊 <span>Send Stickers</span>
+            </button>
             <button
-              type="submit"
-              className="mt-4 w-full rounded-xl bg-cyan-600 px-4 py-3 font-bold hover:bg-cyan-500"
+              type="button"
+              onClick={() => setNotice('File sharing is not configured on the server yet.')}
             >
-              Save Status
+              📎 <span>Share Files</span>
+            </button>
+            <button type="button" onClick={() => showCall('video')}>
+              🎥 <span>Video Calls</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setNotice('Voice messages need an audio storage service, which is not configured yet.')}
+            >
+              🎙️ <span>Voice Messages</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setNotice('Polls are not configured on the server yet.')}
+            >
+              📊 <span>Polls</span>
+            </button>
+          </div>
+
+          <button className="leave-group-button" onClick={leaveGroup}>
+            <LogOut size={19} /> Leave Group
+          </button>
+        </aside>
+      )}
+
+      {/* CREATE GROUP MODAL */}
+      {showCreate && (
+        <div className="chat-modal-overlay">
+          <form className="chat-modal" onSubmit={createGroup}>
+            <button type="button" className="modal-close" onClick={() => setShowCreate(false)}>
+              <X size={20} />
+            </button>
+            <div className="modal-icon"><Users size={28} /></div>
+            <h2>Create New Group</h2>
+            <p>Tangira group nshya kuri ImpanoLink.</p>
+            <input
+              value={newGroup}
+              onChange={e => setNewGroup(e.target.value)}
+              maxLength={100}
+              placeholder="Andika izina rya group..."
+              autoFocus
+            />
+            <button type="submit" className="modal-submit" disabled={isSaving}>
+              {isSaving ? 'Creating...' : 'Create Group'}
             </button>
           </form>
         </div>
       )}
 
-      {/* VIEW STATUS */}
-      {viewingStatus && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4">
-          <div className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-slate-700 bg-slate-900">
+      {/* USER PROFILE MODAL */}
+      {showProfile && (
+        <div className="chat-modal-overlay" onClick={() => setShowProfile(null)}>
+          <div className="profile-modal" onClick={e => e.stopPropagation()}>
+            <button className="modal-close" onClick={() => setShowProfile(null)}>
+              <X size={20} />
+            </button>
+            <div className="profile-avatar">{showProfile.avatar || '👤'}</div>
+            <h2>{showProfile.name}</h2>
+            <p>Member of {selectedGroup.name}</p>
+            {(showProfile.talent || showProfile.bio) && (
+              <div className="profile-details">
+                {showProfile.talent && (
+                  <p><strong>Talent:</strong> {showProfile.talent}</p>
+                )}
+                {showProfile.bio && <p>{showProfile.bio}</p>}
+              </div>
+            )}
+            <button className="modal-submit" onClick={() => setShowProfile(null)}>
+              <MessageCircle size={18} /> Close Profile
+            </button>
+          </div>
+        </div>
+      )}
+      {/* NOTICE */}
+      {notice && (
+        <div className="chat-notice">
+          <span>{notice}</span>
+          <button onClick={() => setNotice('')}><X size={17} /></button>
+        </div>
+      )}
+
+      {/* ADD MEMBERS MODAL */}
+      {showAddMembers && (
+        <div className="chat-modal-overlay">
+          <form className="chat-modal" onSubmit={addMember}>
             <button
               type="button"
-              onClick={() => setViewingStatus(null)}
-              aria-label="Close status"
-              className="absolute right-3 top-3 z-10 rounded-full bg-black/60 p-2"
+              className="modal-close"
+              onClick={() => setShowAddMembers(false)}
             >
               <X size={20} />
             </button>
 
-            <div className="flex items-center gap-3 p-4">
-              <Avatar
-                name={viewingStatus.user_name}
-                src={viewingStatus.user_avatar}
-                size="h-10 w-10"
-              />
-              <div>
-                <p className="font-semibold">
-                  {viewingStatus.user_name}
-                </p>
-                <p className="text-xs text-slate-400">
-                  {formatTime(viewingStatus.created_at)}
-                </p>
-              </div>
+            <div className="modal-icon">
+              <UserPlus size={28} />
             </div>
 
-            {viewingStatus.image && (
-              <img
-                src={viewingStatus.image.data}
-                alt="Shared status"
-                className="max-h-[60vh] w-full bg-black object-contain"
-              />
-            )}
+            <h2>Add Members</h2>
+            <p>Enter the email address used by an existing ImpanoLink account.</p>
+            <input
+              type="email"
+              value={memberEmail}
+              onChange={event => setMemberEmail(event.target.value)}
+              placeholder="person@example.com"
+              required
+            />
+            <div className="suggested-contacts">
+              {groupMembers.map(member => (
+                <div className="suggested-contact" key={member.id}>
+                  <span className="contact-avatar">👤</span>
+                  <strong>{member.name}</strong>
+                  {member.id === currentUser?.id && <small>You</small>}
+                </div>
+              ))}
+            </div>
+            <button className="modal-submit" type="submit" disabled={isSaving}>
+              {isSaving ? 'Adding...' : 'Add member'}
+            </button>
+          </form>
+        </div>
+      )}
 
-            {viewingStatus.text && (
-              <p className="whitespace-pre-wrap p-5 text-center text-lg">
-                {viewingStatus.text}
-              </p>
-            )}
+      {showGroupDetails && activeGroup && (
+        <div className="chat-modal-overlay">
+          <div className="chat-modal">
+            <button
+              className="modal-close"
+              onClick={() => setShowGroupDetails(false)}
+              aria-label="Close group details"
+            >
+              <X size={20} />
+            </button>
+            <div className="info-logo">{selectedGroup.icon}</div>
+            <h2>{selectedGroup.name}</h2>
+            <p>ImpanoLink community group</p>
+            <div className="profile-details">
+              <p><strong>Members:</strong> {selectedGroup.members}</p>
+              <p><strong>Connection:</strong> {connectionState}</p>
+              <p><strong>Notifications:</strong> {muted ? 'Muted' : 'Enabled'}</p>
+              <p><strong>Created by:</strong> {activeGroup.created_by === currentUser?.id ? 'You' : 'A group member'}</p>
+            </div>
+            <button
+              className="modal-submit"
+              onClick={() => setShowGroupDetails(false)}
+            >
+              Close
+            </button>
           </div>
         </div>
       )}
 
-      {/* SETTINGS */}
-      {showSettings && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <section className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-5">
-            <div className="mb-5 flex items-center justify-between">
-              <h2 className="text-xl font-bold">
-                Chat Settings
-              </h2>
-              <button
-                type="button"
-                onClick={() => setShowSettings(false)}
-                aria-label="Close settings"
-                className="rounded-lg p-2 hover:bg-slate-800"
-              >
-                <X size={20} />
+      {activeCall && (
+        <div className="chat-modal-overlay">
+          <div className="call-screen">
+            <div className="call-pulse">
+              {activeCall === 'Video Call' ? <Video size={35} /> : <Phone size={35} />}
+            </div>
+            <h2>{activeCall}</h2>
+            <p>{selectedGroup.name}</p>
+            <p>
+              Real-time group messaging is connected. Audio and video calls need
+              WebRTC signaling and are not enabled yet.
+            </p>
+            <div className="call-controls">
+              <button className="end-call-btn" onClick={() => setActiveCall(null)}>
+                End
               </button>
             </div>
-
-            <label className="flex items-center justify-between gap-3 border-b border-slate-800 py-4">
-              <span>
-                <span className="block font-semibold">
-                  Online status
-                </span>
-                <span className="text-sm text-slate-400">
-                  Show whether you are available.
-                </span>
-              </span>
-              <input
-                type="checkbox"
-                checked={online}
-                onChange={(event) =>
-                  setOnline(event.target.checked)
-                }
-                className="h-5 w-5 accent-cyan-500"
-              />
-            </label>
-
-            <div className="border-b border-slate-800 py-4">
-              <p className="font-semibold">
-                Browser notifications
-              </p>
-              <p className="mt-1 text-sm text-slate-400">
-                Allow browser notifications when supported.
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={enableBrowserNotifications}
-                  className="rounded-xl bg-cyan-700 px-3 py-2 text-sm font-semibold hover:bg-cyan-600"
-                >
-                  Enable notifications
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setNotificationsEnabled(false)
-                  }
-                  className="rounded-xl bg-slate-800 px-3 py-2 text-sm"
-                >
-                  Turn off
-                </button>
-              </div>
-              <p className="mt-2 text-xs text-slate-500">
-                Notifications are a demo setting; real incoming-message alerts need a connected backend.
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowSettings(false)}
-              className="mt-5 w-full rounded-xl bg-cyan-600 px-4 py-3 font-bold hover:bg-cyan-500"
-            >
-              Done
-            </button>
-          </section>
+          </div>
         </div>
       )}
+
     </main>
-  );
+  )
 }

@@ -477,12 +477,8 @@ export default function StartPage() {
       </h2>
 
       <p className="mt-2 max-w-xl text-sm leading-6 text-gray-400">
-        Join our weekly talent show. Share your skills,
-        watch performances and connect with other talented people.
-      </p>
-
-      <p className="mt-3 text-sm font-semibold text-orange-400">
-        Every Wednesday – Talent Show
+        Create a live performance, share your link with viewers,
+        and connect with talented people around the world.
       </p>
     </div>
 
@@ -505,10 +501,10 @@ export default function StartPage() {
   </Link>
 
   <Link
-    to="/live-talent-register"
+    to="/live-show"
     className="inline-flex items-center justify-center rounded-xl bg-[#FF763E] px-5 py-3 font-bold text-black transition hover:bg-orange-400"
   >
-    Register to Perform
+    Host a Live Show
   </Link>
 
 </div>

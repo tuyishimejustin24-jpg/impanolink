@@ -2,10 +2,12 @@
 
 
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { apiRequest, getChatPathAfterAuth, saveAuthSession } from "../api";
 
 export default function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [form, setForm] = useState({
     email: "",
@@ -22,49 +24,31 @@ export default function Login() {
     });
   }
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
     setError("");
     setLoading(true);
 
     try {
-      
-      const savedUser = JSON.parse(
-        localStorage.getItem("impanolink_demo_user") || "null"
+      const result = await apiRequest("/api/auth/login", {
+        method: "POST",
+        auth: false,
+        body: {
+          email: form.email.trim(),
+          password: form.password,
+        },
+      });
+      saveAuthSession(result);
+      const returnTo = location.state?.from;
+      navigate(
+        typeof returnTo === "string" &&
+          returnTo.startsWith("/") &&
+          !returnTo.startsWith("//")
+          ? returnTo
+          : getChatPathAfterAuth()
       );
-
-      if (!savedUser) {
-        setError(
-          "No demo account found. Please create an account first."
-        );
-        return;
-      }
-
-      const emailMatches =
-        savedUser.email?.toLowerCase() === form.email.trim().toLowerCase();
-
-      const passwordMatches =
-        savedUser.password === form.password;
-
-      if (!emailMatches || !passwordMatches) {
-        setError("Invalid email address or password.");
-        return;
-      }
-
-      
-      sessionStorage.setItem("impanolink_demo_logged_in", "true");
-      sessionStorage.setItem(
-        "impanolink_demo_user",
-        JSON.stringify({
-          fullName: savedUser.fullName || savedUser.name || "",
-          email: savedUser.email,
-          role: savedUser.role || "talent",
-        })
-      );
-
-      navigate("/profile");
-    } catch {
-      setError("Unable to log in. Please try again.");
+    } catch (requestError) {
+      setError(requestError.message);
     } finally {
       setLoading(false);
     }
@@ -140,6 +124,7 @@ export default function Login() {
           Don't have an account?{" "}
           <Link
             to="/register"
+            state={location.state}
             className="font-semibold text-cyan-400 hover:underline"
           >
             Create Account
@@ -147,7 +132,7 @@ export default function Login() {
         </p>
 
         <p className="mt-4 text-center text-xs text-slate-400">
-          Demo mode: account information is stored only in this browser.
+          Sign in to access your groups and messages across devices.
         </p>
       </div>
     </main>

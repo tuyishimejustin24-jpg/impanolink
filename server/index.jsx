@@ -1,32 +1,65 @@
 require("dotenv").config();
 
+const http = require("http");
+const crypto = require("crypto");
 const express = require("express");
 const cors = require("cors");
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
-const nodemailer = require("nodemailer");
+const { Server } = require("socket.io");
 const User = require("./src/models/User");
 const Message = require("./src/models/Message");
 const Group = require("./src/models/Group");
 const GroupMessage = require("./src/models/GroupMessage");
+const LiveShow = require("./src/models/LiveShow");
 const verificationRoutes = require("./src/routes/verificationRoutes");
 const passwordRoutes = require("./src/routes/passwordRoutes");
+const liveShowRoutes = require("./src/routes/liveShowRoutes");
+const categoryRoutes = require("./src/routes/categoryRoutes");
+const imageRoutes = require("./src/routes/imageRoutes");
+const likeRoutes = require("./src/routes/likeRoutes");
 const authenticateToken = require("./src/middleware/authMiddleware");
 const errorMiddleware = require("./src/middleware/errorMiddleware");
 
 
 const app = express();
+const server = http.createServer(app);
 
 const PORT = process.env.PORT || 5000;
+const allowedOrigins = (
+  process.env.CLIENT_URL ||
+  "http://localhost:5173,http://localhost:5174,http://localhost:5175,https://impanolink-b79x.vercel.app"
+)
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 
-const transporter = nodemailer.createTransport({
-  service: "gmail",
-  auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASS,
-  },
-});
+function formatReactions(reactions, currentUserId) {
+  const grouped = new Map();
+
+  for (const reaction of reactions || []) {
+    const emoji = grouped.get(reaction.emoji) || new Set();
+    emoji.add(reaction.user_id.toString());
+    grouped.set(reaction.emoji, emoji);
+  }
+
+  return Array.from(grouped, ([emoji, users]) => ({
+    emoji,
+    count: users.size,
+    reacted: users.has(currentUserId),
+  }));
+}
+
+async function emitLiveViewerCount(publicId) {
+  const room = `live:${publicId}`;
+  const sockets = await io.in(room).fetchSockets();
+  const viewerCount = sockets.filter(
+    (socket) => socket.data.user.role !== "live-host"
+  ).length;
+
+  io.to(room).emit("live:viewers", { id: publicId, count: viewerCount });
+}
 
 if (!process.env.JWT_SECRET) {
   console.error("JWT_SECRET is missing in .env");
@@ -35,19 +68,205 @@ if (!process.env.JWT_SECRET) {
 
 
 app.use(cors({
-  origin: [
-    "http://localhost:5173",
-    "http://localhost:5175",
-    "https://impanolink-b79x.vercel.app"
-  ],
+  origin: allowedOrigins,
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization"]
 }));
+
+const io = new Server(server, {
+  cors: {
+    origin: allowedOrigins,
+    methods: ["GET", "POST"],
+  },
+});
+
+app.set("io", io);
+
+io.use((socket, next) => {
+  const token = socket.handshake.auth?.token;
+
+  if (typeof token !== "string" || !token) {
+    return next(new Error("Authentication required."));
+  }
+
+  try {
+    socket.data.user = jwt.verify(token, process.env.JWT_SECRET);
+    return next();
+  } catch {
+    return next(new Error("Your session is invalid or expired."));
+  }
+});
+
+io.on("connection", (socket) => {
+  const userId = socket.data.user.id;
+  socket.join(`user:${userId}`);
+
+  socket.on("live:join", async (publicId, acknowledge) => {
+    try {
+      if (
+        typeof publicId !== "string" ||
+        !/^[a-f0-9]{36}$/.test(publicId)
+      ) {
+        acknowledge?.({ error: "Invalid live show link." });
+        return;
+      }
+
+      const user = socket.data.user;
+      if (
+        ["live-viewer", "live-host"].includes(user.role) &&
+        user.live_show_id !== publicId
+      ) {
+        acknowledge?.({ error: "This connection cannot join that live show." });
+        return;
+      }
+
+      const show = await LiveShow.exists({
+        public_id: publicId,
+        status: { $in: ["scheduled", "live"] },
+      });
+
+      if (!show) {
+        acknowledge?.({ error: "This live show is no longer available." });
+        return;
+      }
+
+      await socket.join(`live:${publicId}`);
+      await emitLiveViewerCount(publicId);
+      const viewers = await io.in(`live:${publicId}`).fetchSockets();
+      const viewerCount = viewers.filter(
+        (roomSocket) => roomSocket.data.user.role !== "live-host"
+      ).length;
+
+      acknowledge?.({ ok: true, viewer_count: viewerCount });
+    } catch (error) {
+      console.error("Live show socket join error:", error.message);
+      acknowledge?.({ error: "Could not join the live show connection." });
+    }
+  });
+
+  socket.on("live:leave", async (publicId) => {
+    if (typeof publicId !== "string") return;
+
+    await socket.leave(`live:${publicId}`);
+    await emitLiveViewerCount(publicId);
+  });
+
+  socket.on("group:join", async (groupId, acknowledge) => {
+    try {
+      if (
+        typeof groupId !== "string" ||
+        !mongoose.Types.ObjectId.isValid(groupId)
+      ) {
+        acknowledge?.({ error: "Invalid group ID." });
+        return;
+      }
+
+      const membership = await Group.exists({
+        _id: groupId,
+        members: socket.data.user.id,
+      });
+
+      if (!membership) {
+        acknowledge?.({ error: "You are not a member of this group." });
+        return;
+      }
+
+      const user = await User.findById(userId).select(
+        "chat_settings.onlineStatus"
+      );
+      socket.data.onlineStatus =
+        user?.chat_settings?.onlineStatus !== false;
+
+      const room = `group:${groupId}`;
+      await socket.join(room);
+      const roomSockets = await io.in(room).fetchSockets();
+      const onlineUserIds = [
+        ...new Set(
+          roomSockets
+            .filter((roomSocket) => roomSocket.data.onlineStatus !== false)
+            .map((roomSocket) => roomSocket.data.user.id)
+        ),
+      ];
+
+      if (socket.data.onlineStatus) {
+        socket.to(room).emit("group:presence", {
+          user_id: userId,
+          online: true,
+        });
+      }
+
+      acknowledge?.({ ok: true, online_user_ids: onlineUserIds });
+    } catch (error) {
+      console.error("Group socket join error:", error.message);
+      acknowledge?.({ error: "Could not join the group connection." });
+    }
+  });
+
+  socket.on("group:leave", async (groupId) => {
+    if (typeof groupId !== "string") return;
+
+    const room = `group:${groupId}`;
+    await socket.leave(room);
+    if (socket.data.onlineStatus === false) return;
+
+    const roomSockets = await io.in(room).fetchSockets();
+    const anotherVisibleSession = roomSockets.some(
+      (roomSocket) =>
+        roomSocket.data.user.id === userId &&
+        roomSocket.data.onlineStatus !== false
+    );
+
+    if (!anotherVisibleSession) {
+      io.to(room).emit("group:presence", {
+        user_id: userId,
+        online: false,
+      });
+    }
+  });
+
+  socket.on("disconnecting", () => {
+    socket.data.groupRooms = [...socket.rooms].filter((room) =>
+      room.startsWith("group:")
+    );
+    socket.data.liveRooms = [...socket.rooms].filter((room) =>
+      room.startsWith("live:")
+    );
+  });
+
+  socket.on("disconnect", async () => {
+    for (const room of socket.data.liveRooms || []) {
+      const publicId = room.slice("live:".length);
+      await emitLiveViewerCount(publicId);
+    }
+
+    if (socket.data.onlineStatus === false) return;
+
+    for (const room of socket.data.groupRooms || []) {
+      const roomSockets = await io.in(room).fetchSockets();
+      const anotherVisibleSession = roomSockets.some(
+        (roomSocket) =>
+          roomSocket.data.user.id === userId &&
+          roomSocket.data.onlineStatus !== false
+      );
+
+      if (!anotherVisibleSession) {
+        io.to(room).emit("group:presence", {
+          user_id: userId,
+          online: false,
+        });
+      }
+    }
+  });
+});
 
 
 app.use(express.json({ limit: "10kb" }));
 app.use("/api/password", passwordRoutes);
 app.use("/api/verification", verificationRoutes);
+app.use("/api/live-shows", liveShowRoutes);
+app.use("/api/categories", categoryRoutes);
+app.use("/api/images", imageRoutes);
+app.use("/api", likeRoutes);
 
 
 app.get("/", (req, res) => {
@@ -234,7 +453,7 @@ const { email, password } = req.body;
 app.get("/api/auth/me", authenticateToken, async (req, res) => {
   try {
     const userRecord = await User.findById(req.user.id).select(
-      "full_name email role created_at"
+      "full_name email role created_at chat_settings"
     );
 
     if (!userRecord) {
@@ -249,6 +468,7 @@ app.get("/api/auth/me", authenticateToken, async (req, res) => {
       email: userRecord.email,
       role: userRecord.role,
       created_at: userRecord.created_at,
+      chat_settings: userRecord.chat_settings,
     };
 
     return res.json({ user });
@@ -258,6 +478,94 @@ app.get("/api/auth/me", authenticateToken, async (req, res) => {
     return res.status(500).json({
       error: "Could not load your profile.",
     });
+  }
+});
+
+app.patch("/api/auth/me/settings", authenticateToken, async (req, res) => {
+  const settings = req.body || {};
+  const stringFields = {
+    displayName: 100,
+    talent: 100,
+    bio: 500,
+    language: 40,
+    privacy: 40,
+  };
+  const allowedLanguages = ["Kinyarwanda", "English", "French"];
+  const allowedPrivacy = ["Everyone", "Group members", "Nobody"];
+  const updates = {};
+
+  for (const [field, maxLength] of Object.entries(stringFields)) {
+    if (!Object.prototype.hasOwnProperty.call(settings, field)) continue;
+    if (
+      typeof settings[field] !== "string" ||
+      settings[field].length > maxLength
+    ) {
+      return res.status(400).json({ error: `Invalid ${field} setting.` });
+    }
+
+    const value = settings[field].trim();
+    if (field === "language" && !allowedLanguages.includes(value)) {
+      return res.status(400).json({ error: "Unsupported language." });
+    }
+    if (field === "privacy" && !allowedPrivacy.includes(value)) {
+      return res.status(400).json({ error: "Unsupported privacy setting." });
+    }
+
+    updates[`chat_settings.${field}`] = value;
+  }
+
+  for (const field of [
+    "notifications",
+    "sounds",
+    "enterToSend",
+    "onlineStatus",
+  ]) {
+    if (!Object.prototype.hasOwnProperty.call(settings, field)) continue;
+    if (typeof settings[field] !== "boolean") {
+      return res.status(400).json({ error: `Invalid ${field} setting.` });
+    }
+    updates[`chat_settings.${field}`] = settings[field];
+  }
+
+  if (Object.keys(updates).length === 0) {
+    return res.status(400).json({ error: "No valid settings were provided." });
+  }
+
+  try {
+    const user = await User.findByIdAndUpdate(
+      req.user.id,
+      { $set: updates },
+      { new: true, runValidators: true }
+    ).select("chat_settings");
+
+    if (!user) {
+      return res.status(404).json({ error: "User not found." });
+    }
+
+    if (Object.prototype.hasOwnProperty.call(settings, "onlineStatus")) {
+      const visible = settings.onlineStatus;
+      const sockets = await io.in(`user:${req.user.id}`).fetchSockets();
+      const groupRooms = new Set();
+
+      for (const socket of sockets) {
+        socket.data.onlineStatus = visible;
+        for (const room of socket.rooms) {
+          if (room.startsWith("group:")) groupRooms.add(room);
+        }
+      }
+
+      for (const room of groupRooms) {
+        io.to(room).emit("group:presence", {
+          user_id: req.user.id,
+          online: visible,
+        });
+      }
+    }
+
+    return res.json({ settings: user.chat_settings });
+  } catch (error) {
+    console.error("Update chat settings error:", error.message);
+    return res.status(500).json({ error: "Could not save your settings." });
   }
 });
 
@@ -371,6 +679,7 @@ app.post("/api/chat/groups", authenticateToken, async (req, res) => {
         name: group.name,
         created_by: group.created_by.toString(),
         created_at: group.created_at,
+        member_count: group.members.length,
       },
     });
   } catch (error) {
@@ -381,6 +690,260 @@ app.post("/api/chat/groups", authenticateToken, async (req, res) => {
     });
   }
 });
+
+app.get(
+  "/api/chat/groups/:groupId/members",
+  authenticateToken,
+  async (req, res) => {
+    try {
+      const group = await Group.findOne({
+        _id: req.params.groupId,
+        members: req.user.id,
+      }).populate(
+        "members",
+        "full_name chat_settings.displayName chat_settings.talent chat_settings.bio chat_settings.privacy"
+      );
+
+      if (!group) {
+        return res.status(404).json({
+          error: "Group not found or you are not a member.",
+        });
+      }
+
+      return res.json({
+        members: group.members.map((member) => {
+          const isSelf = member._id.toString() === req.user.id;
+          const canSeeProfile =
+            isSelf || member.chat_settings?.privacy !== "Nobody";
+
+          return {
+            id: member._id.toString(),
+            name: member.chat_settings?.displayName || member.full_name,
+            ...(canSeeProfile
+              ? {
+                  talent: member.chat_settings?.talent || "",
+                  bio: member.chat_settings?.bio || "",
+                }
+              : {}),
+          };
+        }),
+      });
+    } catch (error) {
+      if (error.name === "CastError") {
+        return res.status(400).json({ error: "Invalid group ID." });
+      }
+
+      console.error("Get group members error:", error.message);
+      return res.status(500).json({ error: "Could not load group members." });
+    }
+  }
+);
+
+app.post(
+  "/api/chat/groups/:groupId/members",
+  authenticateToken,
+  async (req, res) => {
+    const email = typeof req.body.email === "string"
+      ? req.body.email.trim().toLowerCase()
+      : "";
+
+    if (!email || email.length > 254) {
+      return res.status(400).json({ error: "Enter a valid email address." });
+    }
+
+    try {
+      const group = await Group.findOne({
+        _id: req.params.groupId,
+        members: req.user.id,
+      });
+
+      if (!group) {
+        return res.status(404).json({
+          error: "Group not found or you are not a member.",
+        });
+      }
+
+      const user = await User.findOne({ email }).select(
+        "_id full_name chat_settings.displayName"
+      );
+
+      if (!user) {
+        return res.status(404).json({
+          error: "No ImpanoLink user found with that email.",
+        });
+      }
+
+      const alreadyMember = group.members.some(
+        (memberId) => memberId.toString() === user._id.toString()
+      );
+
+      if (alreadyMember) {
+        return res.status(409).json({
+          error: "That user is already in this group.",
+        });
+      }
+
+      group.members.addToSet(user._id);
+      await group.save();
+
+      const member = {
+        id: user._id.toString(),
+        name: user.chat_settings?.displayName || user.full_name,
+      };
+      const groupSummary = {
+        id: group._id.toString(),
+        name: group.name,
+        member_count: group.members.length,
+      };
+
+      io.to(`group:${group._id}`).emit("group:members:updated", groupSummary);
+
+      return res.status(201).json({ member, group: groupSummary });
+    } catch (error) {
+      if (error.name === "CastError") {
+        return res.status(400).json({ error: "Invalid group ID." });
+      }
+
+      console.error("Add group member error:", error.message);
+      return res.status(500).json({ error: "Could not add that member." });
+    }
+  }
+);
+
+app.post(
+  "/api/chat/groups/:groupId/invite",
+  authenticateToken,
+  async (req, res) => {
+    try {
+      const group = await Group.findOne({
+        _id: req.params.groupId,
+        members: req.user.id,
+      });
+
+      if (!group) {
+        return res.status(404).json({
+          error: "Group not found or you are not a member.",
+        });
+      }
+
+      if (!group.invite_code) {
+        group.invite_code = crypto.randomBytes(24).toString("hex");
+        await group.save();
+      }
+
+      return res.json({ invite_code: group.invite_code });
+    } catch (error) {
+      if (error.name === "CastError") {
+        return res.status(400).json({ error: "Invalid group ID." });
+      }
+
+      console.error("Create group invite error:", error.message);
+      return res.status(500).json({ error: "Could not create an invite link." });
+    }
+  }
+);
+
+app.post("/api/chat/groups/join", authenticateToken, async (req, res) => {
+  const inviteCode = typeof req.body.invite_code === "string"
+    ? req.body.invite_code.trim()
+    : "";
+
+  if (!inviteCode || inviteCode.length > 128) {
+    return res.status(400).json({ error: "Invalid group invite." });
+  }
+
+  try {
+    const group = await Group.findOne({ invite_code: inviteCode });
+
+    if (!group) {
+      return res.status(404).json({ error: "This group invite is invalid or expired." });
+    }
+
+    const alreadyMember = group.members.some(
+      (memberId) => memberId.toString() === req.user.id
+    );
+
+    if (!alreadyMember) {
+      group.members.addToSet(req.user.id);
+      await group.save();
+      io.to(`group:${group._id}`).emit("group:members:updated", {
+        id: group._id.toString(),
+        name: group.name,
+        member_count: group.members.length,
+      });
+    }
+
+    return res.json({
+      group: {
+        id: group._id.toString(),
+        name: group.name,
+        created_by: group.created_by.toString(),
+        member_count: group.members.length,
+      },
+    });
+  } catch (error) {
+    console.error("Join group error:", error.message);
+    return res.status(500).json({ error: "Could not join this group." });
+  }
+});
+
+app.delete(
+  "/api/chat/groups/:groupId/members/me",
+  authenticateToken,
+  async (req, res) => {
+    try {
+      const group = await Group.findOne({
+        _id: req.params.groupId,
+        members: req.user.id,
+      });
+
+      if (!group) {
+        return res.status(404).json({
+          error: "Group not found or you are not a member.",
+        });
+      }
+
+      const room = `group:${group._id}`;
+      const isCreator = group.created_by.toString() === req.user.id;
+
+      if (isCreator && group.members.length === 1) {
+        await GroupMessage.deleteMany({ group_id: group._id });
+        await group.deleteOne();
+        io.to(room).emit("group:deleted", { id: group._id.toString() });
+        return res.json({ deleted: true });
+      }
+
+      if (isCreator) {
+        const nextOwner = group.members.find(
+          (memberId) => memberId.toString() !== req.user.id
+        );
+        group.created_by = nextOwner;
+      }
+
+      group.members.pull(req.user.id);
+      await group.save();
+
+      io.to(room).emit("group:members:updated", {
+        id: group._id.toString(),
+        name: group.name,
+        member_count: group.members.length,
+      });
+      io.to(room).emit("group:member:left", {
+        group_id: group._id.toString(),
+        user_id: req.user.id,
+      });
+
+      return res.json({ deleted: false });
+    } catch (error) {
+      if (error.name === "CastError") {
+        return res.status(400).json({ error: "Invalid group ID." });
+      }
+
+      console.error("Leave group error:", error.message);
+      return res.status(500).json({ error: "Could not leave this group." });
+    }
+  }
+);
 
 
 
@@ -410,17 +973,21 @@ app.get(
       const messages = await GroupMessage.find({
         group_id: groupId,
       })
-        .sort({ created_at: 1 })
+        .sort({ created_at: -1 })
         .limit(200)
-        .populate("sender_id", "full_name");
+        .populate("sender_id", "full_name chat_settings.displayName");
 
-      const formattedMessages = messages.map((item) => ({
+      const formattedMessages = messages.reverse().map((item) => ({
         id: item._id.toString(),
         group_id: item.group_id.toString(),
         sender_id: item.sender_id?._id.toString(),
         message: item.message,
         created_at: item.created_at,
-        sender_name: item.sender_id?.full_name || "User",
+        sender_name:
+          item.sender_id?.chat_settings?.displayName ||
+          item.sender_id?.full_name ||
+          "User",
+        reactions: formatReactions(item.reactions, req.user.id),
       }));
 
       return res.json({ messages: formattedMessages });
@@ -472,18 +1039,25 @@ app.post(
         message,
       });
 
-      const user = await User.findById(req.user.id).select("full_name");
+      const user = await User.findById(req.user.id).select(
+        "full_name chat_settings.displayName"
+      );
+      const messageData = {
+        id: savedMessage._id.toString(),
+        group_id: savedMessage.group_id.toString(),
+        sender_id: savedMessage.sender_id.toString(),
+        message: savedMessage.message,
+        created_at: savedMessage.created_at,
+        sender_name:
+          user?.chat_settings?.displayName || user?.full_name || "User",
+        reactions: [],
+      };
+
+      io.to(`group:${groupId}`).emit("group:message", messageData);
 
       return res.status(201).json({
         message: "Message sent successfully.",
-        data: {
-          id: savedMessage._id.toString(),
-          group_id: savedMessage.group_id.toString(),
-          sender_id: savedMessage.sender_id.toString(),
-          message: savedMessage.message,
-          created_at: savedMessage.created_at,
-          sender_name: user?.full_name || "User",
-        },
+        data: messageData,
       });
     } catch (error) {
       console.error("Send group message error:", error.message);
@@ -494,16 +1068,91 @@ app.post(
   }
 );
 
+app.post(
+  "/api/chat/groups/:groupId/messages/:messageId/reactions",
+  authenticateToken,
+  async (req, res) => {
+    const { groupId, messageId } = req.params;
+    const emoji = typeof req.body.emoji === "string" ? req.body.emoji : "";
+    const allowedEmojis = ["❤️", "😂", "👍", "🔥", "👏", "🙏", "😍"];
+
+    if (
+      !mongoose.Types.ObjectId.isValid(groupId) ||
+      !mongoose.Types.ObjectId.isValid(messageId)
+    ) {
+      return res.status(400).json({ error: "Invalid group or message ID." });
+    }
+
+    if (!allowedEmojis.includes(emoji)) {
+      return res.status(400).json({ error: "Unsupported reaction." });
+    }
+
+    try {
+      const membership = await Group.exists({
+        _id: groupId,
+        members: req.user.id,
+      });
+
+      if (!membership) {
+        return res.status(403).json({
+          error: "You are not a member of this group.",
+        });
+      }
+
+      const savedMessage = await GroupMessage.findOne({
+        _id: messageId,
+        group_id: groupId,
+      });
+
+      if (!savedMessage) {
+        return res.status(404).json({ error: "Message not found." });
+      }
+
+      const existingIndex = savedMessage.reactions.findIndex(
+        (reaction) =>
+          reaction.user_id.toString() === req.user.id &&
+          reaction.emoji === emoji
+      );
+
+      if (existingIndex >= 0) {
+        savedMessage.reactions.splice(existingIndex, 1);
+      } else {
+        savedMessage.reactions.push({
+          user_id: req.user.id,
+          emoji,
+        });
+      }
+
+      await savedMessage.save();
+      const reactions = formatReactions(savedMessage.reactions, req.user.id);
+      const update = {
+        group_id: groupId,
+        message_id: messageId,
+        reactions,
+      };
+
+      io.to(`group:${groupId}`).emit("group:message:reactions", update);
+      return res.json(update);
+    } catch (error) {
+      console.error("Update group message reaction error:", error.message);
+      return res.status(500).json({ error: "Could not update this reaction." });
+    }
+  }
+);
+
 
 
 async function startServer() {
+  app.use((req, res) => {
+    return res.status(404).json({ error: "API route not found." });
+  });
   app.use(errorMiddleware);
   try {
     await mongoose.connect(process.env.DATABASE_URL);
 
     console.log("ImpanoLink MongoDB connected successfully!");
 
-    app.listen(PORT, () => {
+    server.listen(PORT, "0.0.0.0", () => {
       console.log(`ImpanoLink server running at http://localhost:${PORT}`);
     });
   } catch (error) {
@@ -514,8 +1163,18 @@ async function startServer() {
 
 startServer();
 
-process.on("SIGINT", async () => {
-  await mongoose.connection.close();
-  console.log("MongoDB connection closed.");
-  process.exit(0);
-});
+async function shutdown() {
+  server.close(async (error) => {
+    if (error) {
+      console.error("Could not close the HTTP server cleanly:", error.message);
+      process.exitCode = 1;
+    }
+
+    await mongoose.connection.close();
+    console.log("MongoDB connection closed.");
+    process.exit();
+  });
+}
+
+process.once("SIGINT", shutdown);
+process.once("SIGTERM", shutdown);

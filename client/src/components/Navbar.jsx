@@ -14,7 +14,8 @@ import { useTranslation } from 'react-i18next'
 const navItems = [
   { key: 'home', to: '/home' },
   { key: 'services', to: '/services' },
-  { key: 'ai', to: '/impanolink-ai' },
+  { key: 'chat', to: '/chat' },
+  { key: 'ai', to: '/impanolink-ai', external: true },
   { key: 'about', to: '/about' },
   { key: 'contact', to: '/contact' },
 ]
@@ -22,6 +23,7 @@ const navItems = [
 const navLabels = {
   home: 'navbar.home',
   services: 'navbar.services',
+  chat: 'Group Chat',
   ai: 'ImpanoLink AI',
   about: 'navbar.about',
   contact: 'navbar.contact',
@@ -117,15 +119,27 @@ export default function Navbar() {
       <nav className="hidden border-b border-white/10 md:block">
         <div className="mx-auto flex max-w-7xl items-center justify-center gap-5 px-4 sm:px-6 lg:gap-9">
 
-          {navItems.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              className={linkClass}
-            >
-              {item.key === 'ai' ? item.key === 'ai' && 'ImpanoLink AI' : t(navLabels[item.key])}
-            </NavLink>
-          ))}
+     {navItems.map((item) => (
+  item.key === 'ai' ? (
+    <a
+      key={item.to}
+      href={item.to}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="whitespace-nowrap px-3 py-3 text-sm font-medium text-gray-300 transition hover:text-orange-400"
+    >
+      ImpanoLink AI
+    </a>
+  ) : (
+    <NavLink
+      key={item.to}
+      to={item.to}
+      className={linkClass}
+    >
+      {t(navLabels[item.key])}
+    </NavLink>
+  )
+))}
 
         </div>
       </nav>
@@ -135,16 +149,29 @@ export default function Navbar() {
         <div className="border-t border-white/10 bg-[#111111] px-4 py-5 md:hidden">
           <div className="mx-auto flex max-w-7xl flex-col gap-2">
 
-            {navItems.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                onClick={closeMenu}
-                className={linkClass}
-              >
-                {item.key === 'ai' ? 'ImpanoLink AI' : t(navLabels[item.key])}
-              </NavLink>
-            ))}
+         {navItems.map((item) => (
+  item.key === 'ai' ? (
+    <a
+      key={item.to}
+      href={item.to}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={closeMenu}
+      className="whitespace-nowrap px-3 py-3 text-sm font-medium text-gray-300 transition hover:text-orange-400"
+    >
+      ImpanoLink AI
+    </a>
+  ) : (
+    <NavLink
+      key={item.to}
+      to={item.to}
+      onClick={closeMenu}
+      className={linkClass}
+    >
+      {t(navLabels[item.key])}
+    </NavLink>
+  )
+))}
 
             <div className="my-2 border-t border-white/10" />
 

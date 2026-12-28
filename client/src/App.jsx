@@ -1,6 +1,6 @@
 
 
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import {
   BrowserRouter,
   Routes,
@@ -22,8 +22,8 @@ import Profile from './pages/Profile'
 import GroupChat from './pages/GroupChat'
 import StartPage from './pages/StartPage'
 import ImpanoLinkAI from './pages/ImpanoLinkAI'
-import LiveTalentRegister from './pages/LiveTalentRegister'
-import LiveShow from './pages/LiveShow'
+
+const LiveShow = lazy(() => import('./pages/LiveShow'))
 
 function MainLayout() {
   const location = useLocation()
@@ -51,8 +51,7 @@ function MainLayout() {
         <Outlet />
       </div>
 
-  {location.pathname !== '/live-talent-register' &&
-  location.pathname !== '/contact' && <Footer />}
+      {location.pathname !== '/contact' && <Footer />}
     </div>
   )
 }
@@ -64,6 +63,8 @@ function AppContent() {
 
   return (
     <Routes>
+      <Route path="/chat" element={<GroupChat />} />
+
       <Route element={<MainLayout />}>
         <Route path="/" element={<StartPage />} />
 
@@ -74,14 +75,26 @@ function AppContent() {
         <Route path="/services" element={<Services />} />
         <Route path="/about" element={<About />} />
         <Route path="/contact" element={<Contact />} />
-        <Route path="/chat" element={<GroupChat />} />
         <Route path="/impanolink-ai" element={<ImpanoLinkAI />} />
 
         <Route
-          path="/live-talent-register"
-          element={<LiveTalentRegister />}
+          path="/live-show"
+          element={
+            <Suspense
+              fallback={
+                <main className="grid min-h-[60vh] place-items-center bg-slate-950 text-slate-300">
+                  Loading live show…
+                </main>
+              }
+            >
+              <LiveShow />
+            </Suspense>
+          }
         />
-        <Route path="/live-show" element={<LiveShow />} />
+        <Route
+          path="/live-talent-register"
+          element={<Navigate to="/live-show" replace />}
+        />
 
         <Route
           path="/home"

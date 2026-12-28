@@ -1,5 +1,6 @@
 
 const mongoose = require("mongoose");
+const crypto = require("crypto");
 
 const groupSchema = new mongoose.Schema(
   {
@@ -14,6 +15,11 @@ const groupSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
+    },
+
+    invite_code: {
+      type: String,
+      default: () => crypto.randomBytes(24).toString("hex"),
     },
 
     members: [

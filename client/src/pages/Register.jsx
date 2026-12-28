@@ -1,6 +1,7 @@
 
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { apiRequest, getChatPathAfterAuth, saveAuthSession } from "../api";
 import {
   Handshake,
   UserRound,
@@ -14,6 +15,7 @@ import {
 
 export default function Register() {
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [form, setForm] = useState({
     full_name: "",
@@ -35,7 +37,7 @@ export default function Register() {
     });
   }
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
     setError("");
 
@@ -60,32 +62,27 @@ export default function Register() {
     setLoading(true);
 
     try {
-      const demoUser = {
-        fullName,
-        email,
-        password: form.password,
-        role: form.role,
-      };
-
-      localStorage.setItem(
-        "impanolink_demo_user",
-        JSON.stringify(demoUser)
-      );
-
-      sessionStorage.setItem("impanolink_demo_logged_in", "true");
-
-      sessionStorage.setItem(
-        "impanolink_demo_user",
-        JSON.stringify({
-          fullName,
+      const result = await apiRequest("/api/auth/register", {
+        method: "POST",
+        auth: false,
+        body: {
+          full_name: fullName,
           email,
+          password: form.password,
           role: form.role,
-        })
+        },
+      });
+      saveAuthSession(result);
+      const returnTo = location.state?.from;
+      navigate(
+        typeof returnTo === "string" &&
+          returnTo.startsWith("/") &&
+          !returnTo.startsWith("//")
+          ? returnTo
+          : getChatPathAfterAuth()
       );
-
-      navigate("/profile");
-    } catch {
-      setError("Unable to create your account. Please try again.");
+    } catch (requestError) {
+      setError(requestError.message);
       setLoading(false);
     }
   }
@@ -303,6 +300,7 @@ export default function Register() {
               Already have an account?{" "}
               <Link
                 to="/login"
+                state={location.state}
                 className="font-bold text-blue-600 hover:underline"
               >
                 Login →
@@ -310,7 +308,7 @@ export default function Register() {
             </p>
 
             <p className="mt-5 text-center text-xs text-slate-400">
-              Demo mode: account information is stored only in this browser.
+              Your account and chat groups are shared with other ImpanoLink users.
             </p>
 
           </div>

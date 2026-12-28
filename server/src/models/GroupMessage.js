@@ -21,6 +21,20 @@ const groupMessageSchema = new mongoose.Schema(
       trim: true,
       maxlength: 5000,
     },
+    reactions: [
+      {
+        user_id: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "User",
+          required: true,
+        },
+        emoji: {
+          type: String,
+          required: true,
+          maxlength: 8,
+        },
+      },
+    ],
   },
   {
     timestamps: { createdAt: "created_at", updatedAt: "updated_at" },
