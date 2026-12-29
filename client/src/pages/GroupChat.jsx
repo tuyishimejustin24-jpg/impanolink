@@ -27,6 +27,10 @@ import {
   MessageCircle,
   UserPlus,
   ArrowLeft,
+  MicOff,
+  PhoneOff,
+  VideoOff,
+  LoaderCircle,
 } from 'lucide-react'
 import './GroupChat.css'
 
@@ -104,6 +108,37 @@ function formatDirectMessage(item, currentUserId) {
   }
 }
 
+function CallMediaTrackView({ track, name, muted = false, showAudioLabel = false }) {
+  const mediaRef = useRef(null)
+
+  useEffect(() => {
+    const element = mediaRef.current
+    if (!element) return undefined
+
+    track.attach(element)
+    return () => track.detach(element)
+  }, [track])
+
+  if (track.kind === 'video') {
+    return (
+      <div className="group-call-tile">
+        <video ref={mediaRef} autoPlay playsInline muted={muted} />
+        <span>{name}</span>
+      </div>
+    )
+  }
+
+  return showAudioLabel ? (
+    <div className="group-call-audio-participant">
+      <audio ref={mediaRef} autoPlay muted={muted} />
+      <span className="group-call-avatar">👤</span>
+      <strong>{name}</strong>
+    </div>
+  ) : (
+    <audio ref={mediaRef} autoPlay muted={muted} />
+  )
+}
+
 function formatGroup(group) {
   return {
     ...group,
@@ -153,7 +188,15 @@ export default function GroupChat() {
     displayName: currentUser?.full_name || 'ImpanoLink User',
   }
   const [activeTab, setActiveTab] = useState('chat')
-  const [activeCall, setActiveCall] = useState(null) // 'Voice Call' | 'Video Call' | null
+  const [activeCall, setActiveCall] = useState(null)
+  const [groupCall, setGroupCall] = useState(null)
+  const [incomingCall, setIncomingCall] = useState(null)
+  const [localCallTracks, setLocalCallTracks] = useState([])
+  const [remoteCallTracks, setRemoteCallTracks] = useState([])
+  const [callBusy, setCallBusy] = useState(false)
+  const [callError, setCallError] = useState('')
+  const [microphoneEnabled, setMicrophoneEnabled] = useState(true)
+  const [cameraEnabled, setCameraEnabled] = useState(true)
   const [groups, setGroups] = useState([])
   const [activeGroup, setActiveGroup] = useState(null)
   const [messages, setMessages] = useState([])
@@ -193,6 +236,9 @@ export default function GroupChat() {
   )
   const socketRef = useRef(null)
   const activeDirectUserRef = useRef(null)
+  const activeCallRef = useRef(null)
+  const groupCallRoomRef = useRef(null)
+  const localCallTracksRef = useRef([])
 
   const filteredGroups = groups.filter(group =>
     group.name.toLowerCase().includes(search.toLowerCase())
@@ -227,6 +273,40 @@ export default function GroupChat() {
   useEffect(() => {
     activeDirectUserRef.current = activeDirectUser
   }, [activeDirectUser])
+
+  useEffect(() => {
+    activeCallRef.current = activeCall
+  }, [activeCall])
+
+  useEffect(() => {
+    if (!token || !activeGroup?.id) return undefined
+    let isMounted = true
+
+    apiRequest(`/api/chat/groups/${activeGroup.id}/calls/active`)
+      .then(result => {
+        if (!isMounted) return
+        setGroupCall(result.call || null)
+        setIncomingCall(
+          result.call?.started_by?.id !== currentUser?.id
+            ? result.call
+            : null
+        )
+      })
+      .catch(error => {
+        if (isMounted) handleRequestError(error)
+      })
+
+    return () => {
+      isMounted = false
+    }
+  }, [activeGroup?.id, currentUser?.id, handleRequestError, token])
+
+  useEffect(() => () => {
+    groupCallRoomRef.current?.disconnect()
+    groupCallRoomRef.current = null
+    localCallTracksRef.current.forEach(track => track.stop())
+    localCallTracksRef.current = []
+  }, [])
 
   useEffect(() => {
     if (!token || !currentUser) {
@@ -396,6 +476,17 @@ export default function GroupChat() {
             setMessages(previous => mergeMessages(previous, restoredMessages))
           })
           .catch(handleRequestError)
+        apiRequest(`/api/chat/groups/${groupId}/calls/active`)
+          .then(callResult => {
+            if (socketRef.current !== socket) return
+            setGroupCall(callResult.call || null)
+            setIncomingCall(
+              callResult.call?.started_by?.id !== currentUser.id
+                ? callResult.call
+                : null
+            )
+          })
+          .catch(handleRequestError)
       })
     })
 
@@ -465,6 +556,40 @@ export default function GroupChat() {
             : item
         )
       )
+    })
+
+    socket.on('group:call', update => {
+      if (!groupId || update.group_id !== groupId) return
+
+      if (update.status === 'ended') {
+        setGroupCall(previous =>
+          previous?.id === update.call.id ? null : previous
+        )
+        setIncomingCall(previous =>
+          previous?.id === update.call.id ? null : previous
+        )
+        if (activeCallRef.current?.id === update.call.id) {
+          groupCallRoomRef.current?.disconnect()
+          groupCallRoomRef.current = null
+          localCallTracksRef.current.forEach(track => track.stop())
+          localCallTracksRef.current = []
+          setActiveCall(null)
+          setLocalCallTracks([])
+          setRemoteCallTracks([])
+          setMicrophoneEnabled(true)
+          setCameraEnabled(true)
+          setCallError('The group call has ended.')
+        }
+        return
+      }
+
+      setGroupCall(update.call)
+      if (update.call.started_by?.id !== currentUser.id) {
+        setIncomingCall(update.call)
+        if (userSettings.notifications && userSettings.sounds) {
+          playNotificationSound()
+        }
+      }
     })
 
     socket.on('direct:message', item => {
@@ -726,6 +851,10 @@ export default function GroupChat() {
 
   async function createGroup(e) {
     e.preventDefault()
+    if (callBusy) {
+      setNotice('Wait for the call action to finish before creating a group.')
+      return
+    }
     if (!newGroup.trim()) return
 
     setIsSaving(true)
@@ -837,6 +966,14 @@ export default function GroupChat() {
 
   async function leaveGroup() {
     if (!activeGroup?.id) return
+    if (callBusy) {
+      setNotice('Wait for the call action to finish before leaving this group.')
+      return
+    }
+    if (activeCall) {
+      setNotice('Leave the call before leaving this group.')
+      return
+    }
     if (!window.confirm(`Leave ${activeGroup.name}?`)) return
 
     try {
@@ -846,6 +983,8 @@ export default function GroupChat() {
       const remainingGroups = groups.filter(group => group.id !== activeGroup.id)
       setGroups(remainingGroups)
       setActiveGroup(remainingGroups[0] || null)
+      setGroupCall(null)
+      setIncomingCall(null)
       setMessages([])
       setGroupMembers([])
       setOnlineUserIds([])
@@ -859,12 +998,194 @@ export default function GroupChat() {
   }
 
 
-  function showCall(type) {
-    setActiveCall(type === 'video' ? 'Video Call' : 'Voice Call')
+  function disconnectGroupCall() {
+    const room = groupCallRoomRef.current
+    groupCallRoomRef.current = null
+    room?.disconnect()
+    localCallTracksRef.current.forEach(track => track.stop())
+    localCallTracksRef.current = []
+    setActiveCall(null)
+    setLocalCallTracks([])
+    setRemoteCallTracks([])
+    setMicrophoneEnabled(true)
+    setCameraEnabled(true)
+  }
+
+  async function connectToGroupCall(session, tracks) {
+    disconnectGroupCall()
+
+    const { Room, RoomEvent } = await import('livekit-client')
+    const room = new Room({ adaptiveStream: true, dynacast: true })
+    groupCallRoomRef.current = room
+    localCallTracksRef.current = tracks
+
+    room.on(RoomEvent.TrackSubscribed, (track, _publication, participant) => {
+      setRemoteCallTracks(previous =>
+        previous.some(item => item.track.sid === track.sid)
+          ? previous
+          : [
+              ...previous,
+              {
+                track,
+                identity: participant.identity,
+                name: participant.name || 'Group member',
+              },
+            ]
+      )
+    })
+    room.on(RoomEvent.TrackUnsubscribed, track => {
+      setRemoteCallTracks(previous =>
+        previous.filter(item => item.track.sid !== track.sid)
+      )
+    })
+    room.on(RoomEvent.ParticipantDisconnected, participant => {
+      setRemoteCallTracks(previous =>
+        previous.filter(item => item.identity !== participant.identity)
+      )
+    })
+    room.on(RoomEvent.Disconnected, () => {
+      if (groupCallRoomRef.current !== room) return
+      groupCallRoomRef.current = null
+      localCallTracksRef.current.forEach(track => track.stop())
+      localCallTracksRef.current = []
+      setActiveCall(null)
+      setLocalCallTracks([])
+      setRemoteCallTracks([])
+      setMicrophoneEnabled(true)
+      setCameraEnabled(true)
+    })
+
+    try {
+      await room.connect(session.livekit_url, session.token)
+      for (const track of tracks) {
+        await room.localParticipant.publishTrack(track)
+      }
+      setGroupCall(session.call)
+      setActiveCall(session.call)
+      setIncomingCall(null)
+      setLocalCallTracks(tracks)
+      setMicrophoneEnabled(true)
+      setCameraEnabled(session.call.media_type === 'video')
+      setCallError('')
+    } catch (error) {
+      disconnectGroupCall()
+      throw error
+    }
+  }
+
+  async function startGroupCall(mediaType) {
+    if (!activeGroup?.id || callBusy) return
+
+    setCallBusy(true)
+    setCallError('')
+    let tracks = []
+    try {
+      const { createLocalTracks } = await import('livekit-client')
+      tracks = await createLocalTracks({
+        audio: true,
+        video: mediaType === 'video',
+      })
+      const session = await apiRequest(
+        `/api/chat/groups/${activeGroup.id}/calls`,
+        { method: 'POST', body: { media_type: mediaType } }
+      )
+
+      if (session.call.media_type !== mediaType) {
+        tracks.forEach(track => track.stop())
+        tracks = await createLocalTracks({
+          audio: true,
+          video: session.call.media_type === 'video',
+        })
+      }
+      setGroupCall(session.call)
+      await connectToGroupCall(session, tracks)
+    } catch (error) {
+      tracks.forEach(track => track.stop())
+      setCallError(error.message)
+      handleRequestError(error)
+    } finally {
+      setCallBusy(false)
+    }
+  }
+
+  async function joinGroupCall(call = groupCall) {
+    if (!activeGroup?.id || !call?.id || callBusy) return
+
+    setCallBusy(true)
+    setCallError('')
+    let tracks = []
+    try {
+      const { createLocalTracks } = await import('livekit-client')
+      tracks = await createLocalTracks({
+        audio: true,
+        video: call.media_type === 'video',
+      })
+      const session = await apiRequest(
+        `/api/chat/groups/${activeGroup.id}/calls/${encodeURIComponent(call.id)}/token`,
+        { method: 'POST' }
+      )
+      await connectToGroupCall(session, tracks)
+    } catch (error) {
+      tracks.forEach(track => track.stop())
+      setCallError(error.message)
+      handleRequestError(error)
+    } finally {
+      setCallBusy(false)
+    }
+  }
+
+  async function endGroupCall() {
+    const call = activeCall || groupCall
+    if (!call?.id || callBusy) return
+
+    setCallBusy(true)
+    setCallError('')
+    try {
+      await apiRequest(
+        `/api/chat/groups/${encodeURIComponent(call.group_id)}/calls/${encodeURIComponent(call.id)}/end`,
+        { method: 'POST' }
+      )
+      setGroupCall(null)
+      setIncomingCall(null)
+      disconnectGroupCall()
+    } catch (error) {
+      setCallError(error.message)
+      handleRequestError(error)
+    } finally {
+      setCallBusy(false)
+    }
+  }
+
+  async function toggleCallTrack(kind) {
+    const track = localCallTracksRef.current.find(item => item.kind === kind)
+    if (!track) return
+
+    const enabled = kind === 'audio' ? microphoneEnabled : cameraEnabled
+    try {
+      if (enabled) {
+        await track.mute()
+      } else {
+        await track.unmute()
+      }
+      if (kind === 'audio') setMicrophoneEnabled(!enabled)
+      else setCameraEnabled(!enabled)
+    } catch (error) {
+      setCallError(error.message)
+    }
   }
 
   function selectGroup(group) {
+    if (callBusy) {
+      setNotice('Wait for the call action to finish before switching groups.')
+      return
+    }
+    if (activeCall && activeCall.group_id !== group.id) {
+      setNotice('Leave the current call before switching groups.')
+      return
+    }
     setActiveGroup(group)
+    setGroupCall(null)
+    setIncomingCall(null)
     setMessages([])
     setGroupMembers([])
     setOnlineUserIds([])
@@ -1041,12 +1362,44 @@ export default function GroupChat() {
           </div>
 
           <div className="header-actions">
-            <button onClick={() => showCall('voice')} title="Voice Call" disabled={!activeGroup}>
-              <Phone size={20} /> <span>Voice Call</span>
-            </button>
-            <button onClick={() => showCall('video')} title="Video Call" disabled={!activeGroup}>
-              <Video size={20} /> <span>Video Call</span>
-            </button>
+            {groupCall?.status === 'active' ? (
+              <button
+                onClick={() => joinGroupCall(groupCall)}
+                title="Join the active group call"
+                disabled={callBusy || Boolean(activeCall)}
+              >
+                {callBusy ? (
+                  <LoaderCircle className="animate-spin" size={20} />
+                ) : groupCall.media_type === 'video' ? (
+                  <Video size={20} />
+                ) : (
+                  <Phone size={20} />
+                )}
+                <span>{activeCall ? 'In call' : 'Join call'}</span>
+              </button>
+            ) : (
+              <>
+                <button
+                  onClick={() => startGroupCall('voice')}
+                  title="Start a voice call"
+                  disabled={!activeGroup || callBusy}
+                >
+                  {callBusy ? (
+                    <LoaderCircle className="animate-spin" size={20} />
+                  ) : (
+                    <Phone size={20} />
+                  )}
+                  <span>Voice Call</span>
+                </button>
+                <button
+                  onClick={() => startGroupCall('video')}
+                  title="Start a video call"
+                  disabled={!activeGroup || callBusy}
+                >
+                  <Video size={20} /> <span>Video Call</span>
+                </button>
+              </>
+            )}
             <button className="more-button" onClick={() => setShowMenu(!showMenu)} disabled={!activeGroup}>
               <MoreVertical size={22} />
             </button>
@@ -1074,6 +1427,31 @@ export default function GroupChat() {
         </header>
 
         <div className="messages-area">
+          {callError && (
+            <div className="group-call-error" role="alert">
+              <span>{callError}</span>
+              <button type="button" onClick={() => setCallError('')} aria-label="Dismiss call error">
+                <X size={16} />
+              </button>
+            </div>
+          )}
+          {groupCall?.status === 'active' && !activeCall && (
+            <button
+              type="button"
+              className="group-call-join-banner"
+              onClick={() => joinGroupCall(groupCall)}
+              disabled={callBusy}
+            >
+              {callBusy ? (
+                <LoaderCircle className="animate-spin" size={18} />
+              ) : groupCall.media_type === 'video' ? (
+                <Video size={18} />
+              ) : (
+                <Phone size={18} />
+              )}
+              {groupCall.started_by?.name} started a {groupCall.media_type} call · Join
+            </button>
+          )}
           <div className="date-divider"><span>Today</span></div>
 
           {isLoadingMessages && <p className="empty-groups">Loading messages...</p>}
@@ -1610,7 +1988,7 @@ export default function GroupChat() {
             >
               📎 <span>Share Files</span>
             </button>
-            <button type="button" onClick={() => showCall('video')}>
+            <button type="button" onClick={() => startGroupCall('video')}>
               🎥 <span>Video Calls</span>
             </button>
             <button
@@ -1767,24 +2145,115 @@ export default function GroupChat() {
         </div>
       )}
 
-      {activeCall && (
+      {incomingCall && !activeCall && (
         <div className="chat-modal-overlay">
-          <div className="call-screen">
+          <section className="call-screen" role="dialog" aria-modal="true" aria-labelledby="incoming-call-title">
             <div className="call-pulse">
-              {activeCall === 'Video Call' ? <Video size={35} /> : <Phone size={35} />}
+              {incomingCall.media_type === 'video' ? <Video size={35} /> : <Phone size={35} />}
             </div>
-            <h2>{activeCall}</h2>
-            <p>{selectedGroup.name}</p>
-            <p>
-              Real-time group messaging is connected. Audio and video calls need
-              WebRTC signaling and are not enabled yet.
-            </p>
+            <h2 id="incoming-call-title">{incomingCall.started_by?.name} is calling</h2>
+            <p>{selectedGroup.name} · {incomingCall.media_type} call</p>
+            {callError && <p className="group-call-error-text">{callError}</p>}
             <div className="call-controls">
-              <button className="end-call-btn" onClick={() => setActiveCall(null)}>
-                End
+              <button
+                className="leave-call-btn"
+                type="button"
+                onClick={() => setIncomingCall(null)}
+                disabled={callBusy}
+              >
+                Not now
+              </button>
+              <button
+                className="join-call-btn"
+                type="button"
+                onClick={() => joinGroupCall(incomingCall)}
+                disabled={callBusy}
+              >
+                {callBusy ? <LoaderCircle className="animate-spin" size={18} /> : <Phone size={18} />}
+                Join call
               </button>
             </div>
-          </div>
+          </section>
+        </div>
+      )}
+
+      {activeCall && (
+        <div className="chat-modal-overlay group-call-overlay">
+          <section className="group-call-screen" role="dialog" aria-modal="true" aria-labelledby="group-call-title">
+            <header className="group-call-header">
+              <div>
+                <h2 id="group-call-title">
+                  {activeCall.media_type === 'video' ? 'Video call' : 'Voice call'}
+                </h2>
+                <p>{selectedGroup.name}</p>
+              </div>
+              <span className="group-call-live">LIVE</span>
+            </header>
+            {callError && <p className="group-call-error-text">{callError}</p>}
+            <div className={`group-call-stage ${activeCall.media_type}`}>
+              {localCallTracks
+                .filter(track => track.kind === 'video')
+                .map(track => (
+                  <CallMediaTrackView
+                    key={`local-${track.sid}`}
+                    track={track}
+                    name={currentUser?.full_name || 'You'}
+                    muted
+                  />
+                ))}
+              {remoteCallTracks.map(item => (
+                <CallMediaTrackView
+                  key={item.track.sid}
+                  track={item.track}
+                  name={item.name}
+                  showAudioLabel={activeCall.media_type === 'voice'}
+                />
+              ))}
+              {remoteCallTracks.length === 0 && (
+                <p className="group-call-waiting">
+                  Waiting for other group members to join…
+                </p>
+              )}
+            </div>
+            <div className="group-call-controls">
+              <button
+                type="button"
+                className={`group-call-control ${microphoneEnabled ? '' : 'disabled'}`}
+                onClick={() => toggleCallTrack('audio')}
+                aria-label={microphoneEnabled ? 'Mute microphone' : 'Unmute microphone'}
+              >
+                {microphoneEnabled ? <Mic size={21} /> : <MicOff size={21} />}
+                <span>{microphoneEnabled ? 'Mute' : 'Unmute'}</span>
+              </button>
+              {activeCall.media_type === 'video' && (
+                <button
+                  type="button"
+                  className={`group-call-control ${cameraEnabled ? '' : 'disabled'}`}
+                  onClick={() => toggleCallTrack('video')}
+                  aria-label={cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
+                >
+                  {cameraEnabled ? <Video size={21} /> : <VideoOff size={21} />}
+                  <span>{cameraEnabled ? 'Camera' : 'Camera off'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="leave-call-btn"
+                onClick={disconnectGroupCall}
+              >
+                <Phone size={18} /> Leave
+              </button>
+              <button
+                type="button"
+                className="end-call-btn"
+                onClick={endGroupCall}
+                disabled={callBusy}
+              >
+                {callBusy ? <LoaderCircle className="animate-spin" size={18} /> : <PhoneOff size={18} />}
+                End for group
+              </button>
+            </div>
+          </section>
         </div>
       )}
 

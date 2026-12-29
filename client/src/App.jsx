@@ -19,10 +19,10 @@ import Contact from './pages/Contact'
 import Register from './pages/Register'
 import Login from './pages/Login'
 import Profile from './pages/Profile'
-import GroupChat from './pages/GroupChat'
 import StartPage from './pages/StartPage'
 import ImpanoLinkAI from './pages/ImpanoLinkAI'
 
+const GroupChat = lazy(() => import('./pages/GroupChat'))
 const LiveShow = lazy(() => import('./pages/LiveShow'))
 const AdminLiveShows = lazy(() => import('./pages/AdminLiveShows'))
 const AdminContactMessages = lazy(() => import('./pages/AdminContactMessages'))
@@ -65,7 +65,20 @@ function AppContent() {
 
   return (
     <Routes>
-      <Route path="/chat" element={<GroupChat />} />
+      <Route
+        path="/chat"
+        element={
+          <Suspense
+            fallback={
+              <main className="grid min-h-screen place-items-center bg-[#C9D2FC] text-slate-700">
+                Loading group chat…
+              </main>
+            }
+          >
+            <GroupChat />
+          </Suspense>
+        }
+      />
 
       <Route element={<MainLayout />}>
         <Route path="/" element={<StartPage />} />

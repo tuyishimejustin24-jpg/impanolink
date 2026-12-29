@@ -1303,11 +1303,16 @@
 .call-controls {
   display: flex;
   justify-content: center;
+  flex-wrap: wrap;
   gap: 12px;
   margin-top: 22px;
 }
 
 .end-call-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   background: #ef4444;
   color: #fff;
   border: 0;
@@ -1315,6 +1320,222 @@
   border-radius: 30px;
   font-weight: 800;
   cursor: pointer;
+}
+
+.leave-call-btn,
+.join-call-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 24px;
+  background: #334155;
+  color: white;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.join-call-btn {
+  background: #1765ee;
+}
+
+.leave-call-btn:disabled,
+.join-call-btn:disabled,
+.end-call-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.group-call-overlay {
+  z-index: 30;
+}
+
+.group-call-screen {
+  width: min(100%, 900px);
+  max-height: min(92vh, 900px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow: hidden;
+  padding: 20px;
+  border-radius: 22px;
+  background: #0f172a;
+  color: white;
+  box-shadow: 0 20px 60px #0008;
+}
+
+.group-call-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.group-call-header h2 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.group-call-header p {
+  margin: 4px 0 0;
+  color: #cbd5e1;
+}
+
+.group-call-live {
+  padding: 5px 10px;
+  border-radius: 20px;
+  background: #b91c1c;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+}
+
+.group-call-stage {
+  flex: 1;
+  min-height: 240px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  align-content: center;
+  gap: 12px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 16px;
+  background: #020617;
+}
+
+.group-call-stage > audio,
+.group-call-audio-participant audio {
+  display: none;
+}
+
+.group-call-tile {
+  position: relative;
+  min-height: 190px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #1e293b;
+}
+
+.group-call-tile video {
+  width: 100%;
+  height: 100%;
+  min-height: 190px;
+  object-fit: cover;
+}
+
+.group-call-tile span {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: #020617bb;
+  font-size: 12px;
+}
+
+.group-call-audio-participant {
+  min-height: 160px;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 10px;
+  border-radius: 14px;
+  background: #1e293b;
+}
+
+.group-call-avatar {
+  width: 68px;
+  height: 68px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #334155;
+  font-size: 32px;
+}
+
+.group-call-waiting {
+  grid-column: 1 / -1;
+  padding: 24px;
+  color: #cbd5e1;
+  text-align: center;
+}
+
+.group-call-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.group-call-control {
+  min-width: 82px;
+  min-height: 44px;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 6px 10px;
+  border: 1px solid #475569;
+  border-radius: 12px;
+  background: #1e293b;
+  color: white;
+  cursor: pointer;
+}
+
+.group-call-control span {
+  font-size: 11px;
+}
+
+.group-call-control.disabled {
+  background: #7f1d1d;
+}
+
+.group-call-error,
+.group-call-join-banner {
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 11px 14px;
+  border: 1px solid #fecaca;
+  border-radius: 12px;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.group-call-error button {
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.group-call-join-banner {
+  justify-content: flex-start;
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.group-call-join-banner:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.group-call-error-text {
+  color: #fca5a5;
+  font-size: 13px;
 }
 
 .mute-call-btn {
@@ -1602,5 +1823,21 @@
 
   .settings-box {
     padding: 16px;
+  }
+
+  .group-call-screen {
+    width: 100%;
+    max-height: 94dvh;
+    padding: 14px;
+    gap: 12px;
+  }
+
+  .group-call-stage {
+    min-height: 180px;
+  }
+
+  .group-call-tile,
+  .group-call-tile video {
+    min-height: 160px;
   }
 }

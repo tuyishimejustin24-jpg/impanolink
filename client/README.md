@@ -29,8 +29,10 @@ before opening `/chat`. Group messages, reactions, memberships, and chat
 settings are stored in MongoDB; group messages are broadcast over Socket.IO.
 Private inbox conversations and messages are stored in MongoDB and delivered
 over Socket.IO. Show and direct-message notifications are persisted and shown
-in the signed-in user's chat notifications. Group-chat calls and voice
-messages still need their own APIs.
+in the signed-in user's chat notifications. Voice and video calls use LiveKit
+rooms assigned to a group; only authenticated members of that group can get a
+call token. Group calls require the same LiveKit server credentials as Live
+Show. Voice-message recording still needs a separate audio storage service.
 
 The public Contact form submits to `POST /api/contact`. Messages are stored in
 MongoDB and appear in the administrator-only `/admin/contact-messages` inbox.
