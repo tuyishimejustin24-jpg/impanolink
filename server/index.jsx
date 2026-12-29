@@ -22,9 +22,13 @@ const notificationRoutes = require("./src/routes/notificationRoutes");
 const contactRoutes = require("./src/routes/contactRoutes");
 const adminContactMessageRoutes = require("./src/routes/adminContactMessageRoutes");
 const groupCallRoutes = require("./src/routes/groupCallRoutes");
+const groupDiscoveryRoutes = require("./src/routes/groupDiscoveryRoutes");
+const statusRoutes = require("./src/routes/statusRoutes");
+const { createUserNotification } = require("./src/services/userNotifications");
 const categoryRoutes = require("./src/routes/categoryRoutes");
 const imageRoutes = require("./src/routes/imageRoutes");
 const likeRoutes = require("./src/routes/likeRoutes");
+const { cleanupExpiredStatuses } = require("./src/services/statusCleanup");
 const authenticateToken = require("./src/middleware/authMiddleware");
 const errorMiddleware = require("./src/middleware/errorMiddleware");
 
@@ -273,6 +277,8 @@ app.use("/api/live-shows", liveShowRoutes);
 app.use("/api/admin/live-shows", adminLiveShowRoutes);
 app.use("/api/chat/direct", directMessageRoutes);
 app.use("/api/chat/groups", groupCallRoutes);
+app.use("/api/chat/groups", groupDiscoveryRoutes(io));
+app.use("/api/status", statusRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/contact", contactRoutes);
 app.use("/api/admin/contact-messages", adminContactMessageRoutes);
@@ -755,12 +761,11 @@ app.post(
   "/api/chat/groups/:groupId/members",
   authenticateToken,
   async (req, res) => {
-    const email = typeof req.body.email === "string"
-      ? req.body.email.trim().toLowerCase()
-      : "";
+    const userId =
+      typeof req.body.user_id === "string" ? req.body.user_id.trim() : "";
 
-    if (!email || email.length > 254) {
-      return res.status(400).json({ error: "Enter a valid email address." });
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({ error: "Choose a valid ImpanoLink user." });
     }
 
     try {
@@ -775,13 +780,13 @@ app.post(
         });
       }
 
-      const user = await User.findOne({ email }).select(
+      const user = await User.findById(userId).select(
         "_id full_name chat_settings.displayName"
       );
 
       if (!user) {
         return res.status(404).json({
-          error: "No ImpanoLink user found with that email.",
+          error: "No ImpanoLink user found with that ID.",
         });
       }
 
@@ -796,6 +801,7 @@ app.post(
       }
 
       group.members.addToSet(user._id);
+      group.join_requests.pull({ user_id: user._id });
       await group.save();
 
       const member = {
@@ -809,8 +815,35 @@ app.post(
       };
 
       io.to(`group:${group._id}`).emit("group:members:updated", groupSummary);
+      io.to(`group:${group._id}`).emit("group:join-request:updated", {
+        group_id: group._id.toString(),
+      });
+      io.to(`user:${user._id}`).emit("group:member:added", {
+        group: groupSummary,
+      });
+      const notificationResult = await Promise.allSettled([
+        createUserNotification(io, {
+          recipient_id: user._id,
+          type: "group-member-added",
+          title: "Added to a group",
+          message: `You were added to ${group.name}.`,
+          group_id: group._id.toString(),
+          related_user: { id: req.user.id },
+        }),
+      ]);
+      const notificationSent = notificationResult[0].status === "fulfilled";
+      if (!notificationSent) {
+        console.error(
+          "Could not notify a user that they were added to a group:",
+          notificationResult[0].reason?.message || notificationResult[0].reason
+        );
+      }
 
-      return res.status(201).json({ member, group: groupSummary });
+      return res.status(201).json({
+        member,
+        group: groupSummary,
+        notification_sent: notificationSent,
+      });
     } catch (error) {
       if (error.name === "CastError") {
         return res.status(400).json({ error: "Invalid group ID." });
@@ -854,50 +887,6 @@ app.post(
     }
   }
 );
-
-app.post("/api/chat/groups/join", authenticateToken, async (req, res) => {
-  const inviteCode = typeof req.body.invite_code === "string"
-    ? req.body.invite_code.trim()
-    : "";
-
-  if (!inviteCode || inviteCode.length > 128) {
-    return res.status(400).json({ error: "Invalid group invite." });
-  }
-
-  try {
-    const group = await Group.findOne({ invite_code: inviteCode });
-
-    if (!group) {
-      return res.status(404).json({ error: "This group invite is invalid or expired." });
-    }
-
-    const alreadyMember = group.members.some(
-      (memberId) => memberId.toString() === req.user.id
-    );
-
-    if (!alreadyMember) {
-      group.members.addToSet(req.user.id);
-      await group.save();
-      io.to(`group:${group._id}`).emit("group:members:updated", {
-        id: group._id.toString(),
-        name: group.name,
-        member_count: group.members.length,
-      });
-    }
-
-    return res.json({
-      group: {
-        id: group._id.toString(),
-        name: group.name,
-        created_by: group.created_by.toString(),
-        member_count: group.members.length,
-      },
-    });
-  } catch (error) {
-    console.error("Join group error:", error.message);
-    return res.status(500).json({ error: "Could not join this group." });
-  }
-});
 
 app.delete(
   "/api/chat/groups/:groupId/members/me",
@@ -1163,6 +1152,16 @@ async function startServer() {
     await mongoose.connect(process.env.DATABASE_URL);
 
     console.log("ImpanoLink MongoDB connected successfully!");
+
+    cleanupExpiredStatuses().catch((error) => {
+      console.error("Initial expired status cleanup error:", error.message);
+    });
+    const statusCleanupTimer = setInterval(() => {
+      cleanupExpiredStatuses().catch((error) => {
+        console.error("Expired status cleanup error:", error.message);
+      });
+    }, 15 * 60 * 1000);
+    statusCleanupTimer.unref();
 
     server.listen(PORT, "0.0.0.0", () => {
       console.log(`ImpanoLink server running at http://localhost:${PORT}`);

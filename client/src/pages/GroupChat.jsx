@@ -8,10 +8,12 @@ import {
   Handshake,
   Search,
   Users,
+  Compass,
   Send,
   Bell,
   Settings,
   HelpCircle,
+  Clock3,
   Plus,
   Phone,
   Video,
@@ -56,6 +58,12 @@ const defaultSettings = {
   enterToSend: true,
   onlineStatus: true,
   privacy: 'Everyone',
+}
+
+const groupCallAudioOptions = {
+  echoCancellation: true,
+  noiseSuppression: true,
+  autoGainControl: true,
 }
 
 function readSettings(storageKey, fallback) {
@@ -198,6 +206,8 @@ export default function GroupChat() {
   const [microphoneEnabled, setMicrophoneEnabled] = useState(true)
   const [cameraEnabled, setCameraEnabled] = useState(true)
   const [groups, setGroups] = useState([])
+  const [discoverGroups, setDiscoverGroups] = useState([])
+  const [discoverSearch, setDiscoverSearch] = useState('')
   const [activeGroup, setActiveGroup] = useState(null)
   const [messages, setMessages] = useState([])
   const [directConversations, setDirectConversations] = useState([])
@@ -206,13 +216,15 @@ export default function GroupChat() {
   const [directDraft, setDirectDraft] = useState('')
   const [isLoadingDirect, setIsLoadingDirect] = useState(false)
   const [groupMembers, setGroupMembers] = useState([])
+  const [groupJoinRequests, setGroupJoinRequests] = useState([])
   const [onlineUserIds, setOnlineUserIds] = useState([])
   const [userSettings, setUserSettings] = useState(() =>
     readSettings(settingsStorageKey, userSettingsFallback)
   )
   const [message, setMessage] = useState('')
   const [search, setSearch] = useState('')
-  const [memberEmail, setMemberEmail] = useState('')
+  const [memberSearch, setMemberSearch] = useState('')
+  const [memberSearchResults, setMemberSearchResults] = useState([])
   const [isLoadingGroups, setIsLoadingGroups] = useState(true)
   const [isLoadingMessages, setIsLoadingMessages] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
@@ -330,8 +342,12 @@ export default function GroupChat() {
             method: 'POST',
             body: { invite_code: inviteCode },
           })
-          joinedGroupId = joinResult.group.id
-          if (isMounted) setNotice('You joined the group.')
+          joinedGroupId = joinResult.already_member ? joinResult.group.id : null
+          if (isMounted && joinResult.request_pending) {
+            setNotice('Join request sent. A group member must approve it.')
+          } else if (isMounted && joinResult.already_member) {
+            setNotice('You are already a member of this group.')
+          }
         } catch (error) {
           if (isMounted) handleRequestError(error)
         }
@@ -425,9 +441,10 @@ export default function GroupChat() {
     const loadGroupData = async () => {
       setIsLoadingMessages(true)
       try {
-        const [messageResult, memberResult] = await Promise.all([
+        const [messageResult, memberResult, requestResult] = await Promise.all([
           apiRequest(`/api/chat/groups/${activeGroup.id}/messages`),
           apiRequest(`/api/chat/groups/${activeGroup.id}/members`),
+          apiRequest(`/api/chat/groups/${activeGroup.id}/join-requests`),
         ])
 
         if (!isMounted) return
@@ -437,6 +454,7 @@ export default function GroupChat() {
         )
         setMessages(previous => mergeMessages(previous, loadedMessages))
         setGroupMembers(memberResult.members || [])
+        setGroupJoinRequests(requestResult.requests || [])
       } catch (error) {
         if (isMounted) handleRequestError(error)
       } finally {
@@ -449,6 +467,52 @@ export default function GroupChat() {
       isMounted = false
     }
   }, [activeGroup?.id, currentUser?.id, handleRequestError, token])
+
+  useEffect(() => {
+    if (!showAddMembers || memberSearch.trim().length < 2) {
+      return undefined
+    }
+
+    let isMounted = true
+    const timeoutId = window.setTimeout(() => {
+      apiRequest(
+        `/api/chat/groups/users/search?search=${encodeURIComponent(memberSearch.trim())}`
+      )
+        .then(result => {
+          if (isMounted) setMemberSearchResults(result.users || [])
+        })
+        .catch(error => {
+          if (isMounted) handleRequestError(error)
+        })
+    }, 250)
+
+    return () => {
+      isMounted = false
+      window.clearTimeout(timeoutId)
+    }
+  }, [handleRequestError, memberSearch, showAddMembers])
+
+  useEffect(() => {
+    if (activeTab !== 'discover') return undefined
+
+    let isMounted = true
+    const timeoutId = window.setTimeout(() => {
+      apiRequest(
+        `/api/chat/groups/discover?search=${encodeURIComponent(discoverSearch.trim())}`
+      )
+        .then(result => {
+          if (isMounted) setDiscoverGroups(result.groups || [])
+        })
+        .catch(error => {
+          if (isMounted) handleRequestError(error)
+        })
+    }, 200)
+
+    return () => {
+      isMounted = false
+      window.clearTimeout(timeoutId)
+    }
+  }, [activeTab, discoverSearch, handleRequestError])
 
   useEffect(() => {
     if (!token || !currentUser) return undefined
@@ -545,6 +609,42 @@ export default function GroupChat() {
       apiRequest(`/api/chat/groups/${groupId}/members`)
         .then(result => setGroupMembers(result.members || []))
         .catch(handleRequestError)
+    })
+
+    socket.on('group:join-request:new', update => {
+      if (activeGroup?.id === update.group?.id) {
+        apiRequest(`/api/chat/groups/${update.group.id}/join-requests`)
+          .then(result => setGroupJoinRequests(result.requests || []))
+          .catch(handleRequestError)
+      }
+      setNotice(`${update.requester?.name || 'Someone'} requested to join ${update.group?.name || 'a group'}.`)
+    })
+
+    socket.on('group:join-request:updated', update => {
+      if (activeGroup?.id !== update.group_id) return
+      apiRequest(`/api/chat/groups/${update.group_id}/join-requests`)
+        .then(result => setGroupJoinRequests(result.requests || []))
+        .catch(handleRequestError)
+    })
+
+    socket.on('group:join-request:decision', update => {
+      setNotice(
+        update.decision === 'approve'
+          ? `Your request to join ${update.group.name} was approved.`
+          : `Your request to join ${update.group.name} was declined.`
+      )
+      if (update.decision === 'approve') {
+        apiRequest('/api/chat/groups')
+          .then(result => setGroups((result.groups || []).map(formatGroup)))
+          .catch(handleRequestError)
+      }
+    })
+
+    socket.on('group:member:added', () => {
+      apiRequest('/api/chat/groups')
+        .then(result => setGroups((result.groups || []).map(formatGroup)))
+        .catch(handleRequestError)
+      setNotice('You were added to a group.')
     })
 
     socket.on('group:message:reactions', update => {
@@ -836,7 +936,19 @@ export default function GroupChat() {
         return
       }
 
-      if (item.show_id) {
+      if (item.group_id) {
+        try {
+          const result = await apiRequest('/api/chat/groups')
+          const loadedGroups = (result.groups || []).map(formatGroup)
+          setGroups(loadedGroups)
+          const group = loadedGroups.find(entry => entry.id === item.group_id)
+          if (group) selectGroup(group)
+          else setNotice(item.message)
+        } catch (error) {
+          setNotice(error.message)
+          if (error.status === 401) handleRequestError(error)
+        }
+      } else if (item.show_id) {
         navigate(`/live-show?show=${encodeURIComponent(item.show_id)}`)
       } else if (item.related_user) {
         openDirectConversation(item.related_user)
@@ -868,6 +980,7 @@ export default function GroupChat() {
       setActiveGroup(group)
       setMessages([])
       setGroupMembers([])
+      setGroupJoinRequests([])
       setOnlineUserIds([])
       setMessage('')
       setConnectionState('connecting')
@@ -881,15 +994,14 @@ export default function GroupChat() {
     }
   }
 
-  async function addMember(e) {
-    e.preventDefault()
-    if (!memberEmail.trim() || !activeGroup?.id) return
+  async function addMember(user) {
+    if (!user?.id || !activeGroup?.id) return
 
     setIsSaving(true)
     try {
       const result = await apiRequest(
         `/api/chat/groups/${activeGroup.id}/members`,
-        { method: 'POST', body: { email: memberEmail.trim() } }
+        { method: 'POST', body: { user_id: user.id } }
       )
       setGroupMembers(previous =>
         previous.some(member => member.id === result.member.id)
@@ -908,8 +1020,82 @@ export default function GroupChat() {
           ? { ...previous, members: result.group.member_count }
           : previous
       )
-      setMemberEmail('')
-      setNotice(`${result.member.name} added to the group.`)
+      setMemberSearch('')
+      setMemberSearchResults([])
+      setNotice(
+        result.notification_sent === false
+          ? `${result.member.name} was added, but their notification could not be saved.`
+          : `${result.member.name} added to the group.`
+      )
+    } catch (error) {
+      handleRequestError(error)
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function requestToJoinGroup(group) {
+    if (!group?.id) return
+
+    try {
+      const result = await apiRequest(
+        `/api/chat/groups/${group.id}/join-requests`,
+        { method: 'POST' }
+      )
+      setDiscoverGroups(previous =>
+        previous.map(item =>
+          item.id === group.id
+            ? { ...item, request_pending: result.request_pending }
+            : item
+        )
+      )
+      setNotice(
+        result.notifications_sent === false
+          ? `Your request for ${group.name} was saved, but members could not be notified. They can still approve it in the group.`
+          : `Join request sent for ${group.name}. A group member must approve it.`
+      )
+    } catch (error) {
+      handleRequestError(error)
+    }
+  }
+
+  async function decideJoinRequest(request, decision) {
+    if (!activeGroup?.id || !request?.id) return
+
+    setIsSaving(true)
+    try {
+      const result = await apiRequest(
+        `/api/chat/groups/${activeGroup.id}/join-requests/${request.id}`,
+        { method: 'PATCH', body: { decision } }
+      )
+      setGroupJoinRequests(previous =>
+        previous.filter(item => item.id !== request.id)
+      )
+
+      if (decision === 'approve') {
+        setActiveGroup(previous =>
+          previous?.id === result.group.id
+            ? { ...previous, members: result.group.member_count }
+            : previous
+        )
+        setGroups(previous =>
+          previous.map(group =>
+            group.id === result.group.id
+              ? { ...group, members: result.group.member_count }
+              : group
+          )
+        )
+        const memberResult = await apiRequest(
+          `/api/chat/groups/${activeGroup.id}/members`
+        )
+        setGroupMembers(memberResult.members || [])
+      }
+
+      setNotice(
+        decision === 'approve'
+          ? `${request.user.name} joined ${activeGroup.name}.`
+          : `${request.user.name}'s request was declined.`
+      )
     } catch (error) {
       handleRequestError(error)
     } finally {
@@ -1082,7 +1268,7 @@ export default function GroupChat() {
     try {
       const { createLocalTracks } = await import('livekit-client')
       tracks = await createLocalTracks({
-        audio: true,
+        audio: groupCallAudioOptions,
         video: mediaType === 'video',
       })
       const session = await apiRequest(
@@ -1093,7 +1279,7 @@ export default function GroupChat() {
       if (session.call.media_type !== mediaType) {
         tracks.forEach(track => track.stop())
         tracks = await createLocalTracks({
-          audio: true,
+          audio: groupCallAudioOptions,
           video: session.call.media_type === 'video',
         })
       }
@@ -1117,7 +1303,7 @@ export default function GroupChat() {
     try {
       const { createLocalTracks } = await import('livekit-client')
       tracks = await createLocalTracks({
-        audio: true,
+        audio: groupCallAudioOptions,
         video: call.media_type === 'video',
       })
       const session = await apiRequest(
@@ -1188,6 +1374,7 @@ export default function GroupChat() {
     setIncomingCall(null)
     setMessages([])
     setGroupMembers([])
+    setGroupJoinRequests([])
     setOnlineUserIds([])
     setMessage('')
     setConnectionState('connecting')
@@ -1241,7 +1428,7 @@ export default function GroupChat() {
           <input
             value={search}
             onChange={e => setSearch(e.target.value)}
-            placeholder="Search groups..."
+            placeholder="Filter your groups..."
           />
         </div>
 
@@ -1253,12 +1440,25 @@ export default function GroupChat() {
             <Users size={21} /> All Groups <span>{groups.length}</span>
           </button>
           <button
+            className={`nav-item ${activeTab === 'discover' ? 'active' : ''}`}
+            onClick={() => selectTab('discover')}
+          >
+            <Compass size={21} /> Find Groups
+          </button>
+          <button
             className={`nav-item ${activeTab === 'dm' ? 'active' : ''}`}
             onClick={() => selectTab('dm')}
           >
             <MessageCircle size={21} /> Direct Messages
             {unreadDirectCount > 0 && <span>{unreadDirectCount}</span>}
           </button>
+          <Link
+            className="nav-item"
+            to="/status"
+            onClick={() => setShowSidebar(false)}
+          >
+            <Clock3 size={21} /> Status
+          </Link>
           <button
             className={`nav-item ${activeTab === 'notif' ? 'active' : ''}`}
             onClick={() => selectTab('notif')}
@@ -1427,6 +1627,39 @@ export default function GroupChat() {
         </header>
 
         <div className="messages-area">
+          {groupJoinRequests.length > 0 && (
+            <section className="join-requests-inline">
+              <div className="join-requests-inline-heading">
+                <strong>Requests to join this group ({groupJoinRequests.length})</strong>
+                <small>Group members can approve or decline each request.</small>
+              </div>
+              <div className="join-request-inline-list">
+                {groupJoinRequests.map(request => (
+                  <article className="join-request-inline-card" key={request.id}>
+                    <div>
+                      <strong>{request.user.name}</strong>
+                      {request.user.talent && <small>{request.user.talent}</small>}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => decideJoinRequest(request, 'approve')}
+                      disabled={isSaving}
+                    >
+                      Approve
+                    </button>
+                    <button
+                      type="button"
+                      className="join-request-decline"
+                      onClick={() => decideJoinRequest(request, 'reject')}
+                      disabled={isSaving}
+                    >
+                      Decline
+                    </button>
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
           {callError && (
             <div className="group-call-error" role="alert">
               <span>{callError}</span>
@@ -1632,12 +1865,56 @@ export default function GroupChat() {
               </button>
               <h2>
                 {activeTab === 'dm' && 'Direct Messages'}
+                {activeTab === 'discover' && 'Find Groups'}
                 {activeTab === 'notif' && 'Notifications'}
                 {activeTab === 'settings' && 'Settings'}
                 {activeTab === 'help' && 'Help & Support'}
               </h2>
             </header>
             <div className="messages-area">
+              {activeTab === 'discover' && (
+                <div className="discover-groups settings-box">
+                  <h2>Find a group</h2>
+                  <p>Groups are visible to everyone. A member must approve your request before you can read or send messages.</p>
+                  <label className="discover-search">
+                    <Search size={19} />
+                    <input
+                      type="search"
+                      value={discoverSearch}
+                      onChange={event => setDiscoverSearch(event.target.value)}
+                      placeholder="Search by group name…"
+                    />
+                  </label>
+                  <div className="discover-group-list">
+                    {discoverGroups.map(group => (
+                      <article className="discover-group-card" key={group.id}>
+                        <div className="discover-group-icon">💬</div>
+                        <div className="discover-group-copy">
+                          <strong>{group.name}</strong>
+                          <small>
+                            {group.member_count} {group.member_count === 1 ? 'member' : 'members'}
+                          </small>
+                        </div>
+                        <button
+                          type="button"
+                          className="discover-request-button"
+                          onClick={() => requestToJoinGroup(group)}
+                          disabled={group.request_pending}
+                        >
+                          {group.request_pending ? 'Request pending' : 'Request to join'}
+                        </button>
+                      </article>
+                    ))}
+                    {discoverGroups.length === 0 && (
+                      <p className="direct-empty">
+                        {discoverSearch.trim()
+                          ? 'No groups match that name.'
+                          : 'No groups are available to discover yet.'}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
               {activeTab === 'settings' && (
                 <form
                   className="settings-box"
@@ -1900,7 +2177,7 @@ export default function GroupChat() {
               {activeTab === 'help' && (
                 <div className="settings-box">
                   <h2>Using ImpanoLink chat</h2>
-                  <p>Create a group, invite members by their account email, and send messages in real time.</p>
+                  <p>Create a group, find members by their account name, or search for groups and request to join.</p>
                   <p>Messages are available to signed-in members of each group.</p>
                   <a className="modal-submit" href="mailto:support@impanolink.com">
                     Contact support
@@ -2078,7 +2355,7 @@ export default function GroupChat() {
       {/* ADD MEMBERS MODAL */}
       {showAddMembers && (
         <div className="chat-modal-overlay">
-          <form className="chat-modal" onSubmit={addMember}>
+          <form className="chat-modal add-members-modal" onSubmit={event => event.preventDefault()}>
             <button
               type="button"
               className="modal-close"
@@ -2092,26 +2369,45 @@ export default function GroupChat() {
             </div>
 
             <h2>Add Members</h2>
-            <p>Enter the email address used by an existing ImpanoLink account.</p>
+            <p>Search using the name on their ImpanoLink account.</p>
             <input
-              type="email"
-              value={memberEmail}
-              onChange={event => setMemberEmail(event.target.value)}
-              placeholder="person@example.com"
-              required
+              type="search"
+              value={memberSearch}
+              onChange={event => {
+                setMemberSearch(event.target.value)
+                if (event.target.value.trim().length < 2) {
+                  setMemberSearchResults([])
+                }
+              }}
+              placeholder="Type at least 2 letters…"
             />
             <div className="suggested-contacts">
-              {groupMembers.map(member => (
-                <div className="suggested-contact" key={member.id}>
-                  <span className="contact-avatar">👤</span>
-                  <strong>{member.name}</strong>
-                  {member.id === currentUser?.id && <small>You</small>}
-                </div>
-              ))}
+              {memberSearchResults
+                .filter(user => !groupMembers.some(member => member.id === user.id))
+                .map(user => (
+                  <div className="suggested-contact" key={user.id}>
+                    <span className="contact-avatar">👤</span>
+                    <span className="suggested-contact-copy">
+                      <strong>{user.name}</strong>
+                      {user.talent && <small>{user.talent}</small>}
+                    </span>
+                    <button
+                      type="button"
+                      className="suggested-add-button"
+                      onClick={() => addMember(user)}
+                      disabled={isSaving}
+                    >
+                      {isSaving ? 'Adding…' : 'Add'}
+                    </button>
+                  </div>
+                ))}
+              {memberSearch.trim().length >= 2 &&
+                memberSearchResults.filter(user =>
+                  !groupMembers.some(member => member.id === user.id)
+                ).length === 0 && (
+                  <p className="direct-empty">No new members found with that name.</p>
+                )}
             </div>
-            <button className="modal-submit" type="submit" disabled={isSaving}>
-              {isSaving ? 'Adding...' : 'Add member'}
-            </button>
           </form>
         </div>
       )}

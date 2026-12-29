@@ -2,6 +2,21 @@
 const mongoose = require("mongoose");
 const crypto = require("crypto");
 
+const groupJoinRequestSchema = new mongoose.Schema(
+  {
+    user_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+    },
+    requested_at: {
+      type: Date,
+      default: Date.now,
+    },
+  },
+  { timestamps: false }
+);
+
 const groupSchema = new mongoose.Schema(
   {
     name: {
@@ -28,6 +43,13 @@ const groupSchema = new mongoose.Schema(
         ref: "User",
       },
     ],
+
+    discoverable: {
+      type: Boolean,
+      default: true,
+    },
+
+    join_requests: [groupJoinRequestSchema],
   },
   {
     timestamps: { createdAt: "created_at", updatedAt: "updated_at" },

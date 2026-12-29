@@ -10,7 +10,15 @@ const userNotificationSchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ["live-show-scheduled", "live-show-started", "direct-message"],
+      enum: [
+        "live-show-scheduled",
+        "live-show-started",
+        "direct-message",
+        "group-join-request",
+        "group-join-approved",
+        "group-join-rejected",
+        "group-member-added",
+      ],
       required: true,
     },
     title: {
@@ -24,6 +32,10 @@ const userNotificationSchema = new mongoose.Schema(
       maxlength: 500,
     },
     show_id: {
+      type: String,
+      default: null,
+    },
+    group_id: {
       type: String,
       default: null,
     },

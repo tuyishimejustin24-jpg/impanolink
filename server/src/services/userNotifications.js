@@ -7,6 +7,7 @@ function formatUserNotification(notification, relatedUser = null) {
     title: notification.title,
     message: notification.message,
     show_id: notification.show_id,
+    group_id: notification.group_id || null,
     related_user: relatedUser
       ? {
           id: relatedUser.id || relatedUser._id?.toString(),
@@ -27,6 +28,7 @@ async function createUserNotification(io, details) {
     title: details.title,
     message: details.message,
     show_id: details.show_id || null,
+    group_id: details.group_id || null,
     related_user_id: details.related_user?.id || details.related_user?._id || null,
   });
   const payload = formatUserNotification(notification, details.related_user);

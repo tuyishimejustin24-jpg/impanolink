@@ -26,6 +26,7 @@ const GroupChat = lazy(() => import('./pages/GroupChat'))
 const LiveShow = lazy(() => import('./pages/LiveShow'))
 const AdminLiveShows = lazy(() => import('./pages/AdminLiveShows'))
 const AdminContactMessages = lazy(() => import('./pages/AdminContactMessages'))
+const Status = lazy(() => import('./pages/Status'))
 
 function MainLayout() {
   const location = useLocation()
@@ -90,6 +91,20 @@ function AppContent() {
         <Route path="/services" element={<Services />} />
         <Route path="/about" element={<About />} />
         <Route path="/contact" element={<Contact />} />
+        <Route
+          path="/status"
+          element={
+            <Suspense
+              fallback={
+                <main className="grid min-h-[60vh] place-items-center bg-slate-100 text-slate-700">
+                  Loading status…
+                </main>
+              }
+            >
+              <Status />
+            </Suspense>
+          }
+        />
         <Route path="/impanolink-ai" element={<ImpanoLinkAI />} />
 
         <Route
