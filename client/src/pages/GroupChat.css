@@ -849,6 +849,18 @@
   gap: 8px;
 }
 
+.modal-secondary {
+  width: 100%;
+  min-height: 42px;
+  margin-top: 8px;
+  border: 1px solid #d8dded;
+  border-radius: 12px;
+  background: white;
+  color: #52617a;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 .profile-avatar {
   width: 95px;
   height: 95px;
@@ -1361,6 +1373,175 @@
   cursor: pointer;
 }
 
+.direct-inbox {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: min(calc(100% - 24px), 760px);
+  max-width: 760px;
+  min-height: 0;
+}
+
+.direct-conversation-list {
+  display: grid;
+  gap: 8px;
+  overflow-y: auto;
+}
+
+.direct-conversation-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px;
+  border: 1px solid #edf0f8;
+  border-radius: 14px;
+  background: white;
+  color: #101c35;
+  text-align: left;
+  cursor: pointer;
+}
+
+.direct-conversation-item:hover,
+.group-member:hover {
+  background: #f4f7ff;
+}
+
+.direct-conversation-copy {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+}
+
+.direct-conversation-copy strong,
+.direct-conversation-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.direct-conversation-copy small,
+.direct-thread-heading small {
+  color: #65728b;
+}
+
+.direct-unread-count {
+  min-width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #1765ee;
+  color: white;
+  font-size: 12px;
+}
+
+.direct-thread-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #edf0f8;
+}
+
+.direct-thread-heading h2 {
+  margin: 0 0 4px;
+}
+
+.direct-back-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: #f1f5ff;
+  color: #1765ee;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.direct-thread-messages {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 180px;
+  padding: 16px 4px;
+  overflow-y: auto;
+}
+
+.direct-empty {
+  margin: auto !important;
+  color: #65728b;
+  text-align: center;
+}
+
+.direct-message {
+  align-self: flex-start;
+  max-width: min(80%, 520px);
+  padding: 10px 13px;
+  border-radius: 14px 14px 14px 4px;
+  background: #f1f5ff;
+  overflow-wrap: anywhere;
+}
+
+.direct-message.own {
+  align-self: flex-end;
+  border-radius: 14px 14px 4px 14px;
+  background: #1765ee;
+  color: white;
+}
+
+.direct-message p {
+  margin: 0 0 5px !important;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.direct-message small {
+  display: block;
+  color: #65728b;
+  font-size: 11px;
+  text-align: right;
+}
+
+.direct-message.own small {
+  color: #dce7ff;
+}
+
+.direct-message-form {
+  display: flex;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid #edf0f8;
+}
+
+.direct-message-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid #d8ddf4;
+  border-radius: 24px;
+  outline-color: #1765ee;
+}
+
+.direct-message-form .send-button {
+  width: 46px;
+  height: 46px;
+  border: 0;
+  border-radius: 50%;
+  background: #1765ee;
+  color: white;
+  cursor: pointer;
+}
+
+.direct-message-form .send-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
 .group-members-list {
   display: grid;
   gap: 8px;
@@ -1369,11 +1550,18 @@
 }
 
 .group-member {
+  width: 100%;
+  padding: 6px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #101c35;
   display: flex;
   align-items: center;
   gap: 9px;
   text-align: left;
   font-size: 13px;
+  cursor: pointer;
 }
 
 .group-member .contact-avatar {

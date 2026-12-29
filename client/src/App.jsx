@@ -24,6 +24,8 @@ import StartPage from './pages/StartPage'
 import ImpanoLinkAI from './pages/ImpanoLinkAI'
 
 const LiveShow = lazy(() => import('./pages/LiveShow'))
+const AdminLiveShows = lazy(() => import('./pages/AdminLiveShows'))
+const AdminContactMessages = lazy(() => import('./pages/AdminContactMessages'))
 
 function MainLayout() {
   const location = useLocation()
@@ -88,6 +90,34 @@ function AppContent() {
               }
             >
               <LiveShow />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/admin/live-shows"
+          element={
+            <Suspense
+              fallback={
+                <main className="grid min-h-[60vh] place-items-center bg-[#C9D2FC] text-slate-700">
+                  Loading admin panel…
+                </main>
+              }
+            >
+              <AdminLiveShows />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/admin/contact-messages"
+          element={
+            <Suspense
+              fallback={
+                <main className="grid min-h-[60vh] place-items-center bg-[#C9D2FC] text-slate-700">
+                  Loading contact messages…
+                </main>
+              }
+            >
+              <AdminContactMessages />
             </Suspense>
           }
         />

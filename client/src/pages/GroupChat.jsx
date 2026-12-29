@@ -92,6 +92,18 @@ function formatMessage(item, currentUserId) {
   }
 }
 
+function formatDirectMessage(item, currentUserId) {
+  const sentAt = new Date(item.created_at)
+
+  return {
+    ...item,
+    own: item.sender_id === currentUserId,
+    time: Number.isNaN(sentAt.getTime())
+      ? ''
+      : sentAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+  }
+}
+
 function formatGroup(group) {
   return {
     ...group,
@@ -145,6 +157,11 @@ export default function GroupChat() {
   const [groups, setGroups] = useState([])
   const [activeGroup, setActiveGroup] = useState(null)
   const [messages, setMessages] = useState([])
+  const [directConversations, setDirectConversations] = useState([])
+  const [activeDirectUser, setActiveDirectUser] = useState(null)
+  const [directMessages, setDirectMessages] = useState([])
+  const [directDraft, setDirectDraft] = useState('')
+  const [isLoadingDirect, setIsLoadingDirect] = useState(false)
   const [groupMembers, setGroupMembers] = useState([])
   const [onlineUserIds, setOnlineUserIds] = useState([])
   const [userSettings, setUserSettings] = useState(() =>
@@ -159,6 +176,7 @@ export default function GroupChat() {
   const [connectionState, setConnectionState] = useState('connecting')
   const [notice, setNotice] = useState('')
   const [notifications, setNotifications] = useState([])
+  const [userNotifications, setUserNotifications] = useState([])
   const [showInfo, setShowInfo] = useState(true)
   const [showCreate, setShowCreate] = useState(false)
   const [newGroup, setNewGroup] = useState('')
@@ -174,6 +192,7 @@ export default function GroupChat() {
     readSettings(mutedStorageKey, {})
   )
   const socketRef = useRef(null)
+  const activeDirectUserRef = useRef(null)
 
   const filteredGroups = groups.filter(group =>
     group.name.toLowerCase().includes(search.toLowerCase())
@@ -185,6 +204,10 @@ export default function GroupChat() {
     members: 0,
   }
   const muted = Boolean(mutedGroups[activeGroup?.id])
+  const unreadDirectCount = directConversations.reduce(
+    (total, conversation) => total + (conversation.unread_count || 0),
+    0
+  )
 
   const handleRequestError = useCallback(error => {
     setNotice(error.message)
@@ -200,6 +223,10 @@ export default function GroupChat() {
     setActiveTab(tab)
     setShowSidebar(false)
   }
+
+  useEffect(() => {
+    activeDirectUserRef.current = activeDirectUser
+  }, [activeDirectUser])
 
   useEffect(() => {
     if (!token || !currentUser) {
@@ -287,6 +314,28 @@ export default function GroupChat() {
   }, [token, currentUser, handleRequestError])
 
   useEffect(() => {
+    if (!token || !currentUser) return undefined
+    let isMounted = true
+
+    Promise.all([
+      apiRequest('/api/chat/direct'),
+      apiRequest('/api/notifications'),
+    ])
+      .then(([directResult, notificationResult]) => {
+        if (!isMounted) return
+        setDirectConversations(directResult.conversations || [])
+        setUserNotifications(notificationResult.notifications || [])
+      })
+      .catch(error => {
+        if (isMounted) handleRequestError(error)
+      })
+
+    return () => {
+      isMounted = false
+    }
+  }, [token, currentUser, handleRequestError])
+
+  useEffect(() => {
     if (!activeGroup?.id || !token) {
       return
     }
@@ -322,13 +371,14 @@ export default function GroupChat() {
   }, [activeGroup?.id, currentUser?.id, handleRequestError, token])
 
   useEffect(() => {
-    if (!activeGroup?.id || !token) return undefined
+    if (!token || !currentUser) return undefined
 
-    const groupId = activeGroup.id
+    const groupId = activeGroup?.id
     const socket = io(API_BASE_URL, { auth: { token } })
     socketRef.current = socket
 
     socket.on('connect', () => {
+      if (!groupId) return
       setConnectionState('connected')
       socket.emit('group:join', groupId, result => {
         if (result?.error) {
@@ -350,7 +400,7 @@ export default function GroupChat() {
     })
 
     socket.on('group:message', item => {
-      if (item.group_id !== groupId) return
+      if (!groupId || item.group_id !== groupId) return
       const incomingMessage = formatMessage(item, currentUser?.id)
       setMessages(previous => mergeMessages(previous, [incomingMessage]))
       if (
@@ -373,6 +423,7 @@ export default function GroupChat() {
     })
 
     socket.on('group:presence', update => {
+      if (!groupId) return
       if (update.online) {
         setOnlineUserIds(previous =>
           previous.includes(update.user_id)
@@ -387,6 +438,7 @@ export default function GroupChat() {
     })
 
     socket.on('group:members:updated', update => {
+      if (!groupId || update.id !== groupId) return
       setGroups(previous =>
         previous.map(group =>
           group.id === update.id
@@ -405,7 +457,7 @@ export default function GroupChat() {
     })
 
     socket.on('group:message:reactions', update => {
-      if (update.group_id !== groupId) return
+      if (!groupId || update.group_id !== groupId) return
       setMessages(previous =>
         previous.map(item =>
           String(item.id) === String(update.message_id)
@@ -415,6 +467,76 @@ export default function GroupChat() {
       )
     })
 
+    socket.on('direct:message', item => {
+      const otherUserId =
+        item.sender_id === currentUser.id ? item.recipient_id : item.sender_id
+      const otherUser =
+        item.sender_id === currentUser.id ? item.recipient : item.sender
+
+      if (otherUser) {
+        const isOpen = activeDirectUserRef.current?.id === otherUserId
+        setDirectConversations(previous => {
+          const existing = previous.find(item => item.user?.id === otherUserId)
+          const conversation = {
+            id: item.conversation_id,
+            user: otherUser,
+            last_message: item.message,
+            last_message_at: item.created_at,
+            unread_count:
+              item.recipient_id === currentUser.id && !isOpen
+                ? (existing?.unread_count || 0) + 1
+                : existing?.unread_count || 0,
+          }
+          return [
+            conversation,
+            ...previous.filter(item => item.user?.id !== otherUserId),
+          ]
+        })
+      }
+
+      if (activeDirectUserRef.current?.id === otherUserId) {
+        setDirectMessages(previous =>
+          mergeMessages(previous, [
+            formatDirectMessage(item, currentUser.id),
+          ])
+        )
+        if (item.recipient_id === currentUser.id) {
+          apiRequest(`/api/chat/direct/${otherUserId}/read`, { method: 'POST' })
+            .then(() => {
+              setDirectConversations(previous =>
+                previous.map(conversation =>
+                  conversation.user?.id === otherUserId
+                    ? { ...conversation, unread_count: 0 }
+                    : conversation
+                )
+              )
+            })
+            .catch(handleRequestError)
+        }
+      }
+    })
+
+    socket.on('direct:read', update => {
+      setDirectMessages(previous =>
+        previous.map(item =>
+          item.conversation_id === update.conversation_id &&
+          item.sender_id === currentUser.id
+            ? { ...item, read_at: item.read_at || new Date().toISOString() }
+            : item
+        )
+      )
+    })
+
+    socket.on('notification:new', item => {
+      setUserNotifications(previous => [
+        item,
+        ...previous.filter(notification => notification.id !== item.id),
+      ].slice(0, 100))
+      if (userSettings.notifications && userSettings.sounds) {
+        playNotificationSound()
+      }
+    })
+
     socket.on('disconnect', () => setConnectionState('reconnecting'))
     socket.on('connect_error', error => {
       setConnectionState('offline')
@@ -422,13 +544,14 @@ export default function GroupChat() {
     })
 
     return () => {
-      socket.emit('group:leave', groupId)
+      if (groupId) socket.emit('group:leave', groupId)
       socket.disconnect()
       if (socketRef.current === socket) socketRef.current = null
     }
   }, [
     activeGroup?.id,
     activeGroup?.name,
+    currentUser,
     currentUser?.id,
     mutedGroups,
     token,
@@ -483,6 +606,122 @@ export default function GroupChat() {
   function sendMessage(e) {
     e.preventDefault()
     postMessage(message)
+  }
+
+  async function openDirectConversation(user) {
+    if (!user?.id || user.id === currentUser?.id) return
+
+    setActiveTab('dm')
+    setActiveDirectUser(user)
+    setDirectMessages([])
+    setIsLoadingDirect(true)
+    setShowProfile(null)
+    setShowSidebar(false)
+
+    try {
+      const result = await apiRequest(
+        `/api/chat/direct/${encodeURIComponent(user.id)}/messages`
+      )
+      const selectedUser = result.user || user
+      setActiveDirectUser(selectedUser)
+      setDirectMessages(
+        (result.messages || []).map(item =>
+          formatDirectMessage(item, currentUser?.id)
+        )
+      )
+      await apiRequest(
+        `/api/chat/direct/${encodeURIComponent(user.id)}/read`,
+        { method: 'POST' }
+      )
+      setDirectConversations(previous => {
+        const existing = previous.find(item => item.user?.id === user.id)
+        if (!result.conversation_id && !existing) return previous
+        return [
+          {
+            id: result.conversation_id || existing.id,
+            user: selectedUser,
+            last_message: existing?.last_message || '',
+            last_message_at: existing?.last_message_at || null,
+            unread_count: 0,
+          },
+          ...previous.filter(item => item.user?.id !== user.id),
+        ]
+      })
+    } catch (error) {
+      setNotice(error.message)
+      if (error.status === 401) handleRequestError(error)
+    } finally {
+      setIsLoadingDirect(false)
+    }
+  }
+
+  async function sendDirectMessage(event) {
+    event.preventDefault()
+    const text = directDraft.trim()
+    if (!text || !activeDirectUser?.id) return
+
+    setIsSaving(true)
+    try {
+      const result = await apiRequest(
+        `/api/chat/direct/${encodeURIComponent(activeDirectUser.id)}/messages`,
+        {
+          method: 'POST',
+          body: { message: text },
+        }
+      )
+      setDirectMessages(previous =>
+        mergeMessages(previous, [
+          formatDirectMessage(result.data, currentUser?.id),
+        ])
+      )
+      setDirectConversations(previous => [
+        result.conversation,
+        ...previous.filter(
+          item => item.user?.id !== activeDirectUser.id
+        ),
+      ])
+      setDirectDraft('')
+      if (result.notification_sent === false) {
+        setNotice('Message sent, but the recipient notification could not be saved.')
+      }
+    } catch (error) {
+      setNotice(error.message)
+      if (error.status === 401) handleRequestError(error)
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function openNotification(item) {
+    if (item.systemNotification) {
+      try {
+        await apiRequest(`/api/notifications/${encodeURIComponent(item.id)}/read`, {
+          method: 'POST',
+        })
+        setUserNotifications(previous =>
+          previous.map(notification =>
+            notification.id === item.id
+              ? { ...notification, read: true }
+              : notification
+          )
+        )
+      } catch (error) {
+        setNotice(error.message)
+        if (error.status === 401) handleRequestError(error)
+        return
+      }
+
+      if (item.show_id) {
+        navigate(`/live-show?show=${encodeURIComponent(item.show_id)}`)
+      } else if (item.related_user) {
+        openDirectConversation(item.related_user)
+      }
+      return
+    }
+
+    const group = groups.find(entry => entry.id === item.groupId)
+    if (group) selectGroup(group)
+    setActiveTab('chat')
   }
 
   async function createGroup(e) {
@@ -697,13 +936,18 @@ export default function GroupChat() {
             onClick={() => selectTab('dm')}
           >
             <MessageCircle size={21} /> Direct Messages
+            {unreadDirectCount > 0 && <span>{unreadDirectCount}</span>}
           </button>
           <button
             className={`nav-item ${activeTab === 'notif' ? 'active' : ''}`}
             onClick={() => selectTab('notif')}
           >
             <Bell size={21} /> Notifications
-            {notifications.length > 0 && <span>{notifications.length}</span>}
+            {notifications.length + userNotifications.filter(item => !item.read).length > 0 && (
+              <span>
+                {notifications.length + userNotifications.filter(item => !item.read).length}
+              </span>
+            )}
           </button>
           <button
             className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
@@ -847,6 +1091,7 @@ export default function GroupChat() {
                 onClick={() =>
                   setShowProfile(
                     groupMembers.find(member => member.id === item.sender_id) || {
+                      id: item.sender_id,
                       name: item.name,
                       avatar: item.avatar,
                     }
@@ -1140,48 +1385,138 @@ export default function GroupChat() {
               )}
               {activeTab === 'notif' && (
                 <div className="settings-box">
-                  <h2>Recent group messages</h2>
-                  {notifications.length === 0 ? (
+                  <h2>Notifications</h2>
+                  {notifications.length + userNotifications.length === 0 ? (
                     <p>You are all caught up.</p>
                   ) : (
-                    notifications.map(item => (
+                    [
+                      ...userNotifications.map(item => ({
+                        ...item,
+                        systemNotification: true,
+                        groupName: item.title,
+                        text: item.message,
+                        createdAt: item.created_at,
+                      })),
+                      ...notifications.map(item => ({
+                        ...item,
+                        systemNotification: false,
+                      })),
+                    ]
+                      .sort(
+                        (left, right) =>
+                          new Date(right.createdAt).getTime() -
+                          new Date(left.createdAt).getTime()
+                      )
+                      .map(item => (
                       <button
                         className="settings-row notification-item"
-                        key={item.id}
-                        onClick={() => {
-                          const group = groups.find(entry => entry.id === item.groupId)
-                          if (group) selectGroup(group)
-                          setActiveTab('chat')
-                        }}
+                        key={`${item.systemNotification ? 'system' : 'group'}-${item.id}`}
+                        onClick={() => openNotification(item)}
                       >
                         <span>
                           <strong>{item.groupName}</strong>
                           <br />
                           {item.text}
                         </span>
-                        <time>{new Date(item.createdAt).toLocaleTimeString([], {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}</time>
+                        <time>
+                          {new Date(item.createdAt).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </time>
                       </button>
-                    ))
+                      ))
                   )}
                 </div>
               )}
               {activeTab === 'dm' && (
-                <div className="settings-box">
-                  <h2>Direct messages</h2>
-                  <p>
-                    Direct messages are not available yet. Group conversations are
-                    shared in real time.
-                  </p>
-                  <button
-                    className="modal-submit"
-                    type="button"
-                    onClick={() => setActiveTab('chat')}
-                  >
-                    Open group chats
-                  </button>
+                <div className="settings-box direct-inbox">
+                  {!activeDirectUser ? (
+                    <>
+                      <h2>Your inbox</h2>
+                      <p>Choose someone you have messaged, or open a group member’s profile to start a private chat.</p>
+                      {directConversations.length === 0 ? (
+                        <p className="direct-empty">No private messages yet.</p>
+                      ) : (
+                        <div className="direct-conversation-list">
+                          {directConversations.map(conversation => (
+                            <button
+                              type="button"
+                              className="direct-conversation-item"
+                              key={conversation.id}
+                              onClick={() => openDirectConversation(conversation.user)}
+                            >
+                              <span className="contact-avatar">👤</span>
+                              <span className="direct-conversation-copy">
+                                <strong>{conversation.user?.name || 'ImpanoLink user'}</strong>
+                                <small>{conversation.last_message}</small>
+                              </span>
+                              {conversation.unread_count > 0 && (
+                                <span className="direct-unread-count">
+                                  {conversation.unread_count}
+                                </span>
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <div className="direct-thread-heading">
+                        <button
+                          type="button"
+                          className="direct-back-button"
+                          onClick={() => {
+                            setActiveDirectUser(null)
+                            setDirectMessages([])
+                          }}
+                        >
+                          <ArrowLeft size={18} /> Inbox
+                        </button>
+                        <div>
+                          <h2>{activeDirectUser.name}</h2>
+                          {activeDirectUser.talent && <small>{activeDirectUser.talent}</small>}
+                        </div>
+                      </div>
+                      <div className="direct-thread-messages" aria-live="polite">
+                        {isLoadingDirect ? (
+                          <p className="direct-empty">Loading messages…</p>
+                        ) : directMessages.length === 0 ? (
+                          <p className="direct-empty">Start a private conversation.</p>
+                        ) : (
+                          directMessages.map(item => (
+                            <article
+                              className={`direct-message ${item.own ? 'own' : ''}`}
+                              key={item.id}
+                            >
+                              <p>{item.message}</p>
+                              <small>
+                                {item.time}
+                                {item.own && item.read_at ? ' · Seen' : ''}
+                              </small>
+                            </article>
+                          ))
+                        )}
+                      </div>
+                      <form className="direct-message-form" onSubmit={sendDirectMessage}>
+                        <input
+                          value={directDraft}
+                          onChange={event => setDirectDraft(event.target.value)}
+                          maxLength={5000}
+                          placeholder={`Message ${activeDirectUser.name}…`}
+                          disabled={isSaving || isLoadingDirect}
+                        />
+                        <button
+                          type="submit"
+                          className="send-button"
+                          disabled={isSaving || isLoadingDirect || !directDraft.trim()}
+                        >
+                          <Send size={20} />
+                        </button>
+                      </form>
+                    </>
+                  )}
                 </div>
               )}
               {activeTab === 'help' && (
@@ -1247,14 +1582,19 @@ export default function GroupChat() {
             <h3>Members ({groupMembers.length})</h3>
             <div className="group-members-list">
               {groupMembers.map(member => (
-                <div className="group-member" key={member.id}>
+                <button
+                  className="group-member"
+                  key={member.id}
+                  type="button"
+                  onClick={() => setShowProfile(member)}
+                >
                   <span className="contact-avatar">👤</span>
                   <span>{member.name}</span>
                   {member.id === currentUser?.id && <small>You</small>}
                   {member.id !== currentUser?.id && (
                     <small>{onlineUserIds.includes(member.id) ? 'Online' : 'Offline'}</small>
                   )}
-                </div>
+                </button>
               ))}
             </div>
           </div>
@@ -1335,8 +1675,16 @@ export default function GroupChat() {
                 {showProfile.bio && <p>{showProfile.bio}</p>}
               </div>
             )}
-            <button className="modal-submit" onClick={() => setShowProfile(null)}>
-              <MessageCircle size={18} /> Close Profile
+            {showProfile.id !== currentUser?.id && (
+              <button
+                className="modal-submit"
+                onClick={() => openDirectConversation(showProfile)}
+              >
+                <MessageCircle size={18} /> Message privately
+              </button>
+            )}
+            <button className="modal-secondary" onClick={() => setShowProfile(null)}>
+              Close Profile
             </button>
           </div>
         </div>

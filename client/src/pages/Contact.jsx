@@ -6,15 +6,14 @@ import {
   MapPin,
   Send,
   CheckCircle,
+  AlertCircle,
   MessageCircle,
   Globe,
   Handshake,
   User,
   Lock,
-  Camera,
-  Music2,
-  Code2,
 } from 'lucide-react'
+import { apiRequest } from '../api'
 import justinPhoto from '../assets/justin.webp'
 
 export default function Contact() {
@@ -26,8 +25,10 @@ export default function Contact() {
     searchParams.get('service') || ''
   )
   const [notice, setNotice] = useState('')
+  const [noticeType, setNoticeType] = useState('success')
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
 
     const cleanName = name.trim()
@@ -35,22 +36,38 @@ export default function Contact() {
     const cleanMessage = message.trim()
 
     if (!cleanName || !cleanEmail || !cleanMessage) {
+      setNoticeType('error')
       setNotice('Please complete all fields.')
       return
     }
 
-    const subject = encodeURIComponent(
-      `ImpanoLink Contact Message - ${cleanName}`
-    )
-
-    const body = encodeURIComponent(
-      `Name: ${cleanName}\nEmail: ${cleanEmail}\n\nMessage:\n${cleanMessage}`
-    )
-
-    window.location.href =
-      `mailto:tuyishimejustin24@gmail.com?subject=${subject}&body=${body}`
-
-    setNotice('Your email application is opening. Please send your message there.')
+    setIsSubmitting(true)
+    setNotice('')
+    try {
+      const result = await apiRequest('/api/contact', {
+        method: 'POST',
+        auth: false,
+        body: {
+          name: cleanName,
+          email: cleanEmail,
+          message: cleanMessage,
+        },
+      })
+      setNoticeType('success')
+      setNotice(
+        result.email_sent
+          ? 'Your message has been sent. Thank you for contacting ImpanoLink.'
+          : 'Your message has been saved for the ImpanoLink team. Thank you.'
+      )
+      setName('')
+      setEmail('')
+      setMessage('')
+    } catch (error) {
+      setNoticeType('error')
+      setNotice(error.message)
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -299,13 +316,18 @@ export default function Contact() {
               {/* NOTICE */}
               {notice && (
                 <div
-                  role="status"
-                  className="flex items-start gap-2 rounded-xl bg-orange-50 p-4 text-sm text-slate-700"
+                  role={noticeType === 'error' ? 'alert' : 'status'}
+                  className={`flex items-start gap-2 rounded-xl p-4 text-sm ${
+                    noticeType === 'error'
+                      ? 'bg-red-50 text-red-800'
+                      : 'bg-orange-50 text-slate-700'
+                  }`}
                 >
-                  <CheckCircle
-                    size={20}
-                    className="shrink-0 text-green-600"
-                  />
+                  {noticeType === 'error' ? (
+                    <AlertCircle size={20} className="shrink-0 text-red-600" />
+                  ) : (
+                    <CheckCircle size={20} className="shrink-0 text-green-600" />
+                  )}
                   {notice}
                 </div>
               )}
@@ -313,15 +335,16 @@ export default function Contact() {
               {/* SUBMIT */}
               <button
                 type="submit"
+                disabled={isSubmitting}
                 className="flex w-full items-center justify-center gap-3 rounded-2xl bg-[#FF763E] px-6 py-5 text-lg font-extrabold text-white shadow-lg transition hover:-translate-y-1 hover:bg-orange-500 hover:shadow-xl"
               >
                 <Send size={23} />
-                Send Message
+                {isSubmitting ? 'Sending…' : 'Send Message'}
               </button>
 
               <p className="flex items-center justify-center gap-2 text-center text-xs leading-5 text-slate-600">
                 <Lock size={15} />
-                Your email application must be configured to send the message.
+                Your message is delivered directly to the ImpanoLink team.
               </p>
 
             </form>

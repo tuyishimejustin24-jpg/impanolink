@@ -84,9 +84,9 @@ export default function LiveShow() {
   const [reactionCounts, setReactionCounts] = useState({})
   const [viewerCount, setViewerCount] = useState(0)
   const [comment, setComment] = useState('')
-  const [title, setTitle] = useState('')
-  const [description, setDescription] = useState('')
-  const [showCreateForm, setShowCreateForm] = useState(false)
+  const [floatingOverlays, setFloatingOverlays] = useState([])
+  const [isAdmin, setIsAdmin] = useState(false)
+  const canManageLiveShows = isAuthenticated && isAdmin
   const [loading, setLoading] = useState(true)
   const [busyAction, setBusyAction] = useState('')
   const [error, setError] = useState('')
@@ -102,6 +102,8 @@ export default function LiveShow() {
   const socketRef = useRef(null)
   const localTracksRef = useRef([])
   const activeShowIdRef = useRef(null)
+  const floatingOverlayIdsRef = useRef(new Set())
+  const floatingOverlayTimersRef = useRef(new Map())
 
   const isOwner = selectedShow?.host?.id === sessionUser?.id
   const shareUrl = selectedShow
@@ -204,8 +206,59 @@ export default function LiveShow() {
   }, [selectedId, sessionToken])
 
   useEffect(() => {
+    if (!sessionToken) {
+      return undefined
+    }
+
+    let cancelled = false
+    apiRequest('/api/admin/live-shows/access')
+      .then((result) => {
+        if (!cancelled) setIsAdmin(result.is_admin)
+      })
+      .catch((requestError) => {
+        if (cancelled) return
+        setIsAdmin(false)
+        if (requestError.status !== 403 && requestError.status !== 503) {
+          setError(requestError.message)
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [sessionToken])
+
+  useEffect(() => {
     return () => disconnectMedia()
   }, [selectedId, disconnectMedia])
+
+  const showFloatingOverlay = useCallback((item) => {
+    if (!item?.id || floatingOverlayIdsRef.current.has(item.id)) return
+
+    floatingOverlayIdsRef.current.add(item.id)
+    const overlay = {
+      ...item,
+      left: 12 + Math.floor(Math.random() * 62),
+    }
+    setFloatingOverlays((previous) => [...previous.slice(-7), overlay])
+
+    const timer = window.setTimeout(() => {
+      floatingOverlayIdsRef.current.delete(item.id)
+      floatingOverlayTimersRef.current.delete(item.id)
+      setFloatingOverlays((previous) =>
+        previous.filter((entry) => entry.id !== item.id)
+      )
+    }, 3200)
+    floatingOverlayTimersRef.current.set(item.id, timer)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      floatingOverlayTimersRef.current.forEach((timer) => window.clearTimeout(timer))
+      floatingOverlayTimersRef.current.clear()
+      floatingOverlayIdsRef.current.clear()
+    }
+  }, [])
 
   const appendComment = useCallback((newComment) => {
     setComments((previous) => {
@@ -213,6 +266,16 @@ export default function LiveShow() {
       return [...previous, newComment].slice(-100)
     })
   }, [])
+
+  const receiveLiveComment = useCallback((newComment) => {
+    appendComment(newComment)
+    showFloatingOverlay({
+      id: `comment-${newComment.id}`,
+      kind: 'comment',
+      name: newComment.name,
+      message: newComment.message,
+    })
+  }, [appendComment, showFloatingOverlay])
 
   async function connectToShow(session, showId, host, tracks = []) {
     disconnectMedia()
@@ -287,7 +350,15 @@ export default function LiveShow() {
       socket.on('live:viewers', (update) => {
         if (update.id === showId) setViewerCount(update.count)
       })
-      socket.on('live:comment', appendComment)
+      socket.on('live:comment', receiveLiveComment)
+      socket.on('live:reaction', (update) => {
+        if (update.id === showId && update.reaction) {
+          showFloatingOverlay({
+            ...update.reaction,
+            kind: 'reaction',
+          })
+        }
+      })
       socket.on('live:reactions', (update) => {
         if (update.id === showId) setReactionCounts(update.reaction_counts)
       })
@@ -318,29 +389,6 @@ export default function LiveShow() {
     } catch (connectionError) {
       disconnectMedia()
       throw connectionError
-    }
-  }
-
-  async function createShow(event) {
-    event.preventDefault()
-    setError('')
-    setNotice('')
-    setBusyAction('create')
-
-    try {
-      const result = await apiRequest('/api/live-shows', {
-        method: 'POST',
-        body: { title, description },
-      })
-      setTitle('')
-      setDescription('')
-      setShowCreateForm(false)
-      setSearchParams({ show: result.show.id })
-      setNotice('Live show created. Share its link or start streaming.')
-    } catch (requestError) {
-      setError(requestError.message)
-    } finally {
-      setBusyAction('')
     }
   }
 
@@ -468,6 +516,12 @@ export default function LiveShow() {
         { method: 'POST', body: { message } }
       )
       appendComment(result.comment)
+      showFloatingOverlay({
+        id: `comment-${result.comment.id}`,
+        kind: 'comment',
+        name: result.comment.name,
+        message: result.comment.message,
+      })
       setComment('')
     } catch (requestError) {
       setError(requestError.message)
@@ -484,6 +538,9 @@ export default function LiveShow() {
         { method: 'POST', body: { emoji } }
       )
       setReactionCounts(result.reaction_counts)
+      if (result.reaction) {
+        showFloatingOverlay({ ...result.reaction, kind: 'reaction' })
+      }
     } catch (requestError) {
       setError(requestError.message)
     }
@@ -581,7 +638,7 @@ export default function LiveShow() {
               Talent, live and together
             </h1>
             <p className="mt-2 max-w-2xl text-slate-700">
-              Start a live performance and share its public link with viewers.
+              Admin-selected performers can start a live performance and share its public link.
               Anyone with the link can watch; comments and votes need an account.
             </p>
           </div>
@@ -590,6 +647,12 @@ export default function LiveShow() {
             className="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-4 py-2.5 font-semibold text-slate-700 transition hover:bg-white"
           >
             <ArrowLeft size={18} /> Home
+          </Link>
+          <Link
+            to="/admin/live-shows"
+            className="inline-flex items-center gap-2 rounded-xl bg-[#FF763E] px-4 py-2.5 font-bold text-white transition hover:bg-orange-600"
+          >
+            {canManageLiveShows ? 'Manage performers' : 'Admin sign-in'}
           </Link>
         </header>
 
@@ -629,69 +692,18 @@ export default function LiveShow() {
                     <div>
                       <h2 className="text-xl font-bold">Live shows</h2>
                       <p className="mt-1 text-sm text-slate-600">
-                        Open a show link to watch, or choose a show below.
+                        Open a live show to watch, or choose one below.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowCreateForm((open) => !open)}
-                      className="rounded-xl bg-[#FF763E] px-4 py-2.5 font-bold text-white transition hover:bg-orange-600"
-                    >
-                      {showCreateForm ? 'Cancel' : 'Create a show'}
-                    </button>
-                  </div>
-
-                  {showCreateForm && (
-                    <form
-                      onSubmit={createShow}
-                      className="mb-6 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4"
-                    >
-                      <label className="block text-sm font-semibold">
-                        Show title
-                        <input
-                          required
-                          maxLength={100}
-                          value={title}
-                          onChange={(event) => setTitle(event.target.value)}
-                          placeholder="e.g. Aline's live music session"
-                          className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-900 outline-none focus:border-orange-500"
-                        />
-                      </label>
-                      <label className="block text-sm font-semibold">
-                        Description
-                        <textarea
-                          maxLength={1000}
-                          rows={3}
-                          value={description}
-                          onChange={(event) => setDescription(event.target.value)}
-                          placeholder="Tell viewers what the performance is about."
-                          className="mt-1.5 w-full resize-y rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-900 outline-none focus:border-orange-500"
-                        />
-                      </label>
-                      {!isAuthenticated && (
-                        <p className="text-sm text-amber-800">
-                          <Link
-                            to="/login"
-                            state={loginState}
-                            className="underline"
-                          >
-                            Log in
-                          </Link>{' '}
-                          to create and host a live show.
-                        </p>
-                      )}
-                      <button
-                        type="submit"
-                        disabled={!isAuthenticated || busyAction === 'create'}
-                        className="inline-flex items-center gap-2 rounded-lg bg-[#FF763E] px-4 py-2.5 font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                    {canManageLiveShows && (
+                      <Link
+                        to="/admin/live-shows"
+                        className="rounded-xl bg-[#FF763E] px-4 py-2.5 font-bold text-white transition hover:bg-orange-600"
                       >
-                        {busyAction === 'create' && (
-                          <LoaderCircle size={17} className="animate-spin" />
-                        )}
-                        Create show
-                      </button>
-                    </form>
-                  )}
+                        Schedule a performer
+                      </Link>
+                    )}
+                  </div>
 
                   {loading ? (
                     <div className="flex items-center gap-2 py-8 text-slate-600">
@@ -703,7 +715,7 @@ export default function LiveShow() {
                       <Radio className="mx-auto text-orange-500" size={30} />
                       <p className="mt-3 font-semibold">No live shows yet</p>
                       <p className="mt-1 text-sm text-slate-600">
-                        Create a show, start broadcasting, and share its link.
+                        The admin will schedule a selected performer here.
                       </p>
                     </div>
                   ) : (
@@ -849,26 +861,58 @@ export default function LiveShow() {
                         {isHost ? 'You are broadcasting' : 'Connected to live show'}
                       </span>
                     )}
+                    <div
+                      aria-live="polite"
+                      className="pointer-events-none absolute inset-x-0 bottom-0 top-1/4 overflow-hidden"
+                    >
+                      {floatingOverlays.map((item) => (
+                        <div
+                          key={item.id}
+                          className={`live-float-item absolute bottom-4 animate-float-up ${
+                            item.kind === 'reaction'
+                              ? 'text-4xl drop-shadow-lg'
+                              : 'max-w-[78%] rounded-2xl bg-black/75 px-3 py-2 text-sm text-white shadow-lg'
+                          }`}
+                          style={{ left: `${item.left}%` }}
+                        >
+                          {item.kind === 'reaction' ? (
+                            <span aria-label={`${item.name} reacted ${item.emoji}`}>
+                              {item.emoji}
+                            </span>
+                          ) : (
+                            <span className="break-words">
+                              <strong className="text-orange-200">{item.name}: </strong>
+                              {item.message}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 p-4">
                     {isOwner && selectedShow.status === 'scheduled' && (
-                      <button
-                        type="button"
-                        onClick={startLiveShow}
-                        disabled={
-                          busyAction === 'start' ||
-                          !selectedShow.streaming_available
-                        }
-                        className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 font-bold text-white transition hover:bg-red-500 disabled:opacity-60"
-                      >
-                        {busyAction === 'start' ? (
-                          <LoaderCircle size={18} className="animate-spin" />
-                        ) : (
-                          <Radio size={18} />
-                        )}
-                        Start live
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={startLiveShow}
+                          disabled={
+                            busyAction === 'start' ||
+                            !selectedShow.streaming_available
+                          }
+                          className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 font-bold text-white transition hover:bg-red-500 disabled:opacity-60"
+                        >
+                          {busyAction === 'start' ? (
+                            <LoaderCircle size={18} className="animate-spin" />
+                          ) : (
+                            <Radio size={18} />
+                          )}
+                          Go live
+                        </button>
+                        <p className="text-sm text-slate-600">
+                          You were selected by the admin. Press “Go live” when you’re ready.
+                        </p>
+                      </>
                     )}
                     {isOwner && selectedShow.status === 'live' && !connected && (
                       <button
@@ -1070,7 +1114,13 @@ export default function LiveShow() {
                       ))
                     )}
                   </div>
-                  {isAuthenticated ? (
+                  {selectedShow.status !== 'live' ? (
+                    <p className="rounded-xl bg-slate-100 p-4 text-sm text-slate-600">
+                      {selectedShow.status === 'scheduled'
+                        ? 'Comments will be available when the host starts the live show.'
+                        : 'Comments are closed because this live show has ended.'}
+                    </p>
+                  ) : isAuthenticated ? (
                     <form onSubmit={sendComment} className="flex gap-2">
                       <input
                         value={comment}
@@ -1163,27 +1213,30 @@ export default function LiveShow() {
               </>
             ) : (
               <section className="rounded-2xl border border-white bg-white p-5 shadow">
-                <h3 className="mb-2 font-bold">Host a live show</h3>
+                <h3 className="mb-2 font-bold">Join a live talent show</h3>
                 <p className="mb-4 text-sm text-slate-600">
-                  Sign in to create a show, broadcast from your camera, and
-                  share a public viewer link.
+                  An ImpanoLink admin schedules the selected performers here.
+                  Their shows will appear in the list for everyone to watch.
                 </p>
-                {isAuthenticated ? (
-                  <button
-                    type="button"
-                    onClick={() => setShowCreateForm(true)}
-                    className="w-full rounded-xl bg-[#FF763E] px-4 py-2.5 font-bold text-white hover:bg-orange-600"
+                {canManageLiveShows ? (
+                  <Link
+                    to="/admin/live-shows"
+                    className="inline-flex w-full justify-center rounded-xl bg-[#FF763E] px-4 py-2.5 font-bold text-white hover:bg-orange-600"
                   >
-                    Create a show
-                  </button>
-                ) : (
+                    Manage performers
+                  </Link>
+                ) : !isAuthenticated ? (
                   <Link
                     to="/login"
                     state={loginState}
                     className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#FF763E] px-4 py-2.5 font-bold text-white hover:bg-orange-600"
                   >
-                    <LogIn size={18} /> Log in to host
+                    <LogIn size={18} /> Log in to participate
                   </Link>
+                ) : (
+                  <p className="text-sm text-slate-600">
+                    A performer will see their show here after the admin selects them.
+                  </p>
                 )}
               </section>
             )}

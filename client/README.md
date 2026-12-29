@@ -27,8 +27,16 @@ Install dependencies in `server` and `client`. From the repository root, run
 terminal to start the client. Create or log in to an account through the API
 before opening `/chat`. Group messages, reactions, memberships, and chat
 settings are stored in MongoDB; group messages are broadcast over Socket.IO.
-Group-chat calls, voice messages, and direct messages still need their own
-APIs.
+Private inbox conversations and messages are stored in MongoDB and delivered
+over Socket.IO. Show and direct-message notifications are persisted and shown
+in the signed-in user's chat notifications. Group-chat calls and voice
+messages still need their own APIs.
+
+The public Contact form submits to `POST /api/contact`. Messages are stored in
+MongoDB and appear in the administrator-only `/admin/contact-messages` inbox.
+Set `CONTACT_EMAIL` to receive an email copy; email delivery also requires
+`EMAIL_USER` and `EMAIL_PASS`. The admin inbox remains available if email is
+not configured.
 
 ## Categories, images, and likes
 
@@ -68,11 +76,16 @@ values on the server only; never add the API secret to the client:
 Create a LiveKit Cloud project and set those values in the server environment
 before starting a broadcast. Without them, show creation and discovery still
 work, but starting or joining the video stream returns a clear configuration
-error. A signed-in host creates a show and starts the broadcast; anyone with
-the show's link can watch, while comments, reactions, and one vote per
-account require an ImpanoLink login. Show details, comments, reactions, and
-votes are stored in MongoDB; live events and viewer counts are sent over
-Socket.IO.
+error. An administrator schedules a registered talent at `/admin/live-shows`; only
+the assigned performer can start or end that broadcast. Admin access is
+controlled by the server-only `ADMIN_EMAILS` allowlist, and allowlisted
+administrator accounts cannot be assigned as performers. Anyone with the
+show's link can watch, while comments, reactions, and one vote per account
+require an ImpanoLink login. Comments and reactions briefly float over the
+video; comment history and vote totals remain available. Show details,
+comments, reactions, and votes are stored in MongoDB; live events and viewer
+counts are sent over Socket.IO. The database enforces one active live show at
+a time.
 
 ## Recommended production setup
 
@@ -88,8 +101,12 @@ refreshing the page. A practical managed setup is:
    origin to `CLIENT_URL`, and provide `DATABASE_URL`, `LIVEKIT_URL`,
    `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, and the Cloudinary credentials in
    Render's secret environment settings. Set `ADMIN_EMAILS` to the
-   comma-separated email addresses allowed to manage categories. Add
-   `EMAIL_USER` and `EMAIL_PASS` for email-based account flows. Render
+   comma-separated email addresses allowed to manage categories and live-show
+   assignments. For a single administrator, list only that account's login
+   email. Add
+   `EMAIL_USER` and `EMAIL_PASS` for email-based account flows and Contact
+   message email copies. Set `CONTACT_EMAIL` to the address that should receive
+   Contact messages (it defaults to the first `ADMIN_EMAILS` entry). Render
    generates `JWT_SECRET` from the Blueprint.
 4. Deploy `client` on Vercel and set `VITE_API_URL` to the deployed API's HTTPS
    URL in the Vercel project settings. Do not put LiveKit credentials in Vercel.

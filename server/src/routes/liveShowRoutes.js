@@ -8,8 +8,18 @@ const LiveShowVote = require("../models/LiveShowVote");
 const User = require("../models/User");
 const authenticateToken = require("../middleware/authMiddleware");
 const { createLiveKitToken, isLiveKitConfigured } = require("../services/liveKit");
+const { createUserNotification } = require("../services/userNotifications");
 
 const router = express.Router();
+
+function isConfiguredAdmin(email) {
+  const adminEmails = (process.env.ADMIN_EMAILS || "")
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+
+  return adminEmails.includes(email?.toLowerCase());
+}
 
 function formatLiveShow(show) {
   const host = show.host?._id ? show.host : null;
@@ -67,44 +77,6 @@ router.get("/", async (_req, res) => {
   }
 });
 
-router.post("/", authenticateToken, async (req, res) => {
-  const title = typeof req.body.title === "string" ? req.body.title.trim() : "";
-  const description =
-    typeof req.body.description === "string" ? req.body.description.trim() : "";
-
-  if (!title || title.length > 100) {
-    return res.status(400).json({
-      error: "Show title must contain between 1 and 100 characters.",
-    });
-  }
-
-  if (description.length > 1000) {
-    return res.status(400).json({
-      error: "Show description cannot exceed 1000 characters.",
-    });
-  }
-
-  try {
-    const user = await User.findById(req.user.id).select("_id full_name");
-    if (!user) {
-      return res.status(404).json({ error: "User not found." });
-    }
-
-    const show = await LiveShow.create({
-      title,
-      description,
-      room_name: `show-${crypto.randomBytes(18).toString("hex")}`,
-      host: user._id,
-    });
-    show.host = user;
-
-    return res.status(201).json({ show: formatLiveShow(show) });
-  } catch (error) {
-    console.error("Create live show error:", error.message);
-    return res.status(500).json({ error: "Could not create the live show." });
-  }
-});
-
 router.post("/:publicId/start", authenticateToken, async (req, res) => {
   if (!validatePublicId(req.params.publicId, res)) return;
 
@@ -124,9 +96,9 @@ router.post("/:publicId/start", authenticateToken, async (req, res) => {
       });
     }
 
-    if (await LiveShow.exists({ host: req.user.id, status: "live" })) {
+    if (await LiveShow.exists({ status: "live" })) {
       return res.status(409).json({
-        error: "End your current live show before starting another one.",
+        error: "Another live show is already in progress.",
       });
     }
 
@@ -137,9 +109,16 @@ router.post("/:publicId/start", authenticateToken, async (req, res) => {
       });
     }
 
-    const user = await User.findById(req.user.id).select("full_name");
+    const user = await User.findById(req.user.id).select(
+      "full_name email role chat_settings.talent"
+    );
     if (!user) {
       return res.status(404).json({ error: "User not found." });
+    }
+    if (isConfiguredAdmin(user.email)) {
+      return res.status(403).json({
+        error: "Administrator accounts cannot host live shows.",
+      });
     }
 
     const roomToken = await createLiveKitToken({
@@ -177,13 +156,36 @@ router.post("/:publicId/start", authenticateToken, async (req, res) => {
       started_at: startedShow.started_at,
     });
 
+    let notificationSent = true;
+    try {
+      await createUserNotification(req.app.get("io"), {
+        recipient_id: user._id,
+        type: "live-show-started",
+        title: "Your Live Show has started",
+        message: `${startedShow.title} is live now.`,
+        show_id: startedShow.public_id,
+      });
+    } catch (notificationError) {
+      notificationSent = false;
+      console.error(
+        "Live show started notification error:",
+        notificationError.message
+      );
+    }
+
     return res.json({
       show: formatLiveShow(startedShow),
       livekit_url: process.env.LIVEKIT_URL,
       token: roomToken,
       socket_token: socketToken,
+      notification_sent: notificationSent,
     });
   } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({
+        error: "Another live show is already in progress.",
+      });
+    }
     console.error("Start live show error:", error.message);
     return res.status(500).json({ error: "Could not start the live show." });
   }
@@ -212,9 +214,16 @@ router.post("/:publicId/host-token", authenticateToken, async (req, res) => {
       });
     }
 
-    const user = await User.findById(req.user.id).select("full_name");
+    const user = await User.findById(req.user.id).select(
+      "full_name email role chat_settings.talent"
+    );
     if (!user) {
       return res.status(404).json({ error: "User not found." });
+    }
+    if (isConfiguredAdmin(user.email)) {
+      return res.status(403).json({
+        error: "Administrator accounts cannot host live shows.",
+      });
     }
 
     const roomToken = await createLiveKitToken({
@@ -444,9 +453,21 @@ router.post("/:publicId/reactions", authenticateToken, async (req, res) => {
 
     const reactionCounts = await getReactionCounts(show._id);
     const update = { id: show.public_id, reaction_counts: reactionCounts };
+    const user = await User.findById(req.user.id).select(
+    "full_name chat_settings.displayName"
+    );
+    const reaction = {
+    id: crypto.randomBytes(12).toString("hex"),
+    emoji,
+    name: user?.chat_settings?.displayName || user?.full_name || "Viewer",
+    };
     req.app.get("io").to(`live:${show.public_id}`).emit("live:reactions", update);
+    req.app
+    .get("io")
+    .to(`live:${show.public_id}`)
+    .emit("live:reaction", { id: show.public_id, reaction });
 
-    return res.json(update);
+    return res.json({ ...update, reaction });
   } catch (error) {
     console.error("Update live reaction error:", error.message);
     return res.status(500).json({ error: "Could not save your reaction." });

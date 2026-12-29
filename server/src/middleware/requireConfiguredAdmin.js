@@ -8,7 +8,7 @@ async function requireConfiguredAdmin(req, res, next) {
 
   if (adminEmails.length === 0) {
     return res.status(503).json({
-      error: "Category administration is not configured on the server.",
+      error: "Administrator access is not configured on the server.",
     });
   }
 
@@ -26,9 +26,9 @@ async function requireConfiguredAdmin(req, res, next) {
 
     return next();
   } catch (error) {
-    console.error("Check category administrator error:", error.message);
+    console.error("Check configured administrator error:", error.message);
     return res.status(500).json({
-      error: "Could not verify category administration access.",
+      error: "Could not verify administrator access.",
     });
   }
 }

@@ -16,6 +16,11 @@ const LiveShow = require("./src/models/LiveShow");
 const verificationRoutes = require("./src/routes/verificationRoutes");
 const passwordRoutes = require("./src/routes/passwordRoutes");
 const liveShowRoutes = require("./src/routes/liveShowRoutes");
+const adminLiveShowRoutes = require("./src/routes/adminLiveShowRoutes");
+const directMessageRoutes = require("./src/routes/directMessageRoutes");
+const notificationRoutes = require("./src/routes/notificationRoutes");
+const contactRoutes = require("./src/routes/contactRoutes");
+const adminContactMessageRoutes = require("./src/routes/adminContactMessageRoutes");
 const categoryRoutes = require("./src/routes/categoryRoutes");
 const imageRoutes = require("./src/routes/imageRoutes");
 const likeRoutes = require("./src/routes/likeRoutes");
@@ -260,10 +265,15 @@ io.on("connection", (socket) => {
 });
 
 
-app.use(express.json({ limit: "10kb" }));
+app.use(express.json({ limit: "32kb" }));
 app.use("/api/password", passwordRoutes);
 app.use("/api/verification", verificationRoutes);
 app.use("/api/live-shows", liveShowRoutes);
+app.use("/api/admin/live-shows", adminLiveShowRoutes);
+app.use("/api/chat/direct", directMessageRoutes);
+app.use("/api/notifications", notificationRoutes);
+app.use("/api/contact", contactRoutes);
+app.use("/api/admin/contact-messages", adminContactMessageRoutes);
 app.use("/api/categories", categoryRoutes);
 app.use("/api/images", imageRoutes);
 app.use("/api", likeRoutes);

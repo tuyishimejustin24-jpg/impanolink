@@ -32,11 +32,15 @@ const liveShowSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    assigned_by: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
     status: {
       type: String,
       enum: ["scheduled", "live", "ended"],
       default: "scheduled",
-      index: true,
     },
     started_at: {
       type: Date,
@@ -55,6 +59,11 @@ const liveShowSchema = new mongoose.Schema(
   {
     timestamps: { createdAt: "created_at", updatedAt: "updated_at" },
   }
+);
+
+liveShowSchema.index(
+  { status: 1 },
+  { unique: true, partialFilterExpression: { status: "live" } }
 );
 
 module.exports = mongoose.model("LiveShow", liveShowSchema);
