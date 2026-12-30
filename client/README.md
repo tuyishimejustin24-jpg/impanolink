@@ -15,6 +15,13 @@ such as `v1.0.0` also creates a GitHub release downloadable from the Install
 app button. APKs built with the debug signing key may require uninstalling the
 previous version before installing a later build.
 
+## ImpanoLink AI
+
+The AI assistant uses Google's Gemini API. Set `GEMINI_API_KEY` as a secret
+environment variable for the server (Render and local `server/.env`); never
+place the key in client-side environment variables. The server applies a
+per-IP rate limit to public AI requests.
+
 For local builds, run `npm run generate:pwa-assets` when the source icon
 changes, then `npm run build` for the PWA or `npm run build:android` followed
 by `npx cap sync android` for Android. The Android build uses the production

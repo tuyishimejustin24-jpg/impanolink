@@ -20,6 +20,7 @@ const adminLiveShowRoutes = require("./src/routes/adminLiveShowRoutes");
 const directMessageRoutes = require("./src/routes/directMessageRoutes");
 const notificationRoutes = require("./src/routes/notificationRoutes");
 const contactRoutes = require("./src/routes/contactRoutes");
+const aiRoutes = require("./src/routes/aiRoutes");
 const adminContactMessageRoutes = require("./src/routes/adminContactMessageRoutes");
 const groupCallRoutes = require("./src/routes/groupCallRoutes");
 const groupDiscoveryRoutes = require("./src/routes/groupDiscoveryRoutes");
@@ -34,6 +35,7 @@ const errorMiddleware = require("./src/middleware/errorMiddleware");
 
 
 const app = express();
+app.set("trust proxy", 1);
 const server = http.createServer(app);
 
 const PORT = process.env.PORT || 5000;
@@ -282,6 +284,7 @@ app.use("/api/chat/groups", groupDiscoveryRoutes(io));
 app.use("/api/status", statusRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/contact", contactRoutes);
+app.use("/api/ai", aiRoutes);
 app.use("/api/admin/contact-messages", adminContactMessageRoutes);
 app.use("/api/categories", categoryRoutes);
 app.use("/api/images", imageRoutes);

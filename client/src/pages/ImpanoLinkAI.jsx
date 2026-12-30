@@ -10,80 +10,70 @@ import {
   Lightbulb,
   Heart,
   ArrowRight,
+  Phone,
 } from 'lucide-react'
+import { apiRequest } from '../api'
+import justinPhoto from '../assets/justin.webp'
+
+const supportPhone = '+250723083227'
 
 export default function ImpanoLinkAI() {
   const [input, setInput] = useState('')
   const [messages, setMessages] = useState([])
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
 
   const suggestions = [
-    'What is ImpanoLink?',
-    'Who founded ImpanoLink?',
+    'ImpanoLink ni iki?',
+    'Ni nde washinze ImpanoLink?',
     'How can I add my service?',
-    'How can I find talented people?',
+    'How do I create an account?',
   ]
 
-  function getAnswer(question) {
-    const q = question.toLowerCase()
-
-    if (q.includes('what is impanolink')) {
-      return 'ImpanoLink is a digital platform that connects talented people with opportunities and customers looking for different services. Its mission is to help people showcase their skills, grow, and access opportunities.'
-    }
-
-    if (
-      q.includes('founder') ||
-      q.includes('who made you') ||
-      q.includes('who created impanolink')
-    ) {
-      return 'ImpanoLink was founded by Tuyishime Justin. The project aims to connect skills with opportunities and help talented people become visible.'
-    }
-
-    if (q.includes('service') || q.includes('add my service')) {
-      return 'You can visit the Services section, explore available categories, and add your own service. This helps customers discover your skills and contact you.'
-    }
-
-    if (q.includes('register') || q.includes('sign up')) {
-      return 'You can create an account through the Register page. Follow the registration steps to start using ImpanoLink.'
-    }
-
-    if (q.includes('talent') || q.includes('skill')) {
-      return 'ImpanoLink helps talented people showcase their abilities, connect with customers, and discover new opportunities.'
-    }
-
-    if (q.includes('live') || q.includes('show')) {
-      return 'The ImpanoLink Live Talent Show is designed to give performers an opportunity to showcase their talents and reach a wider audience.'
-    }
-
-    if (q.includes('mission') || q.includes('purpose')) {
-      return 'Our mission is to connect skills with opportunities, promote talent, support creativity, and make it easier for people to find the services they need.'
-    }
-
-    if (q.includes('contact') || q.includes('support')) {
-      return 'You can visit the Contact page on ImpanoLink to find ways to reach the platform team.'
-    }
-
-    return 'Thank you for your question! I am ImpanoLink AI. I can help explain the platform, its mission, services, registration, and talent opportunities. I do not have verified information about this particular question yet.'
-  }
-
-  function sendMessage(text = input) {
+  async function sendMessage(text = input) {
     const question = text.trim()
     if (!question || loading) return
 
-    setMessages(prev => [...prev, { role: 'user', text: question }])
+    const conversation = [...messages, { role: 'user', text: question }]
+    const history = conversation
+      .slice(-10)
+      .map(message => ({
+        role: message.role === 'ai' ? 'model' : 'user',
+        text: message.text,
+      }))
+    if (history[0]?.role === 'model') history.shift()
+
+    setMessages(conversation)
     setInput('')
+    setError('')
     setLoading(true)
 
-    setTimeout(() => {
-      const answer = getAnswer(question)
-      setMessages(prev => [...prev, { role: 'ai', text: answer }])
+    try {
+      const result = await apiRequest('/api/ai/chat', {
+        method: 'POST',
+        auth: false,
+        body: { messages: history },
+      })
+
+      if (typeof result?.answer !== 'string' || !result.answer.trim()) {
+        throw new Error('ImpanoLink AI returned an empty response.')
+      }
+
+      setMessages(prev => [
+        ...prev,
+        { role: 'ai', text: result.answer.trim() },
+      ])
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
       setLoading(false)
-    }, 700)
+    }
   }
 
   function newChat() {
     setMessages([])
     setInput('')
+    setError('')
   }
 
   return (
@@ -103,6 +93,7 @@ export default function ImpanoLinkAI() {
 
           <button
             onClick={newChat}
+            disabled={loading}
             className="mt-10 flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 font-bold text-pink-700 transition hover:bg-pink-100"
           >
             <Plus size={19} /> New Chat
@@ -144,12 +135,13 @@ export default function ImpanoLinkAI() {
                 <h1 className="font-extrabold text-gray-800">
                   ImpanoLink AI
                 </h1>
-                <p className="text-xs text-green-600">● AI Assistant</p>
+                <p className="text-xs text-green-600">Gemini AI Assistant</p>
               </div>
             </div>
 
             <button
               onClick={newChat}
+              disabled={loading}
               className="rounded-xl border border-pink-200 px-3 py-2 text-sm font-semibold text-pink-600 hover:bg-pink-50"
             >
               <span className="flex items-center gap-2">
@@ -170,13 +162,30 @@ export default function ImpanoLinkAI() {
                 </p>
 
                 <h2 className="text-3xl font-black text-gray-800 md:text-4xl">
-                  Hello! <span className="text-pink-600">How can I help you?</span>
+                  Muraho! <span className="text-pink-600">How can I help you?</span>
                 </h2>
 
                 <p className="mx-auto mt-4 max-w-lg text-sm leading-7 text-gray-500">
-                  I am ImpanoLink AI. Ask me about our platform, services,
-                  talents, opportunities, and how ImpanoLink works.
+                  Ask in Kinyarwanda, English, French, Swahili, or another
+                  language you prefer. I can guide you through ImpanoLink,
+                  share what I know about its founder, and help with software
+                  development questions.
                 </p>
+
+                <div className="mx-auto mt-6 flex max-w-sm items-center gap-4 rounded-2xl border border-pink-100 bg-white p-3 text-left shadow-sm">
+                  <img
+                    src={justinPhoto}
+                    alt="Tuyishime Justin, founder of ImpanoLink"
+                    className="h-16 w-16 rounded-full object-cover"
+                  />
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-pink-600">
+                      Founder of ImpanoLink
+                    </p>
+                    <p className="font-bold text-gray-800">Tuyishime Justin</p>
+                    <p className="text-xs text-gray-500">Rwanda</p>
+                  </div>
+                </div>
 
                 <div className="mt-9 grid gap-3 text-left sm:grid-cols-2">
                   {suggestions.map((item, index) => (
@@ -211,7 +220,7 @@ export default function ImpanoLinkAI() {
                         message.role === 'user'
                           ? 'rounded-br-sm bg-pink-600 text-white'
                           : 'rounded-bl-sm border border-pink-100 bg-pink-50 text-gray-700'
-                      }`}
+                      } whitespace-pre-wrap`}
                     >
                       {message.text}
                     </div>
@@ -225,9 +234,22 @@ export default function ImpanoLinkAI() {
                 ))}
 
                 {loading && (
-                  <div className="flex items-center gap-3 text-sm text-pink-600">
+                  <div
+                    role="status"
+                    className="flex items-center gap-3 text-sm text-pink-600"
+                  >
                     <Bot size={22} />
                     ImpanoLink AI is thinking...
+                  </div>
+                )}
+
+                {error && (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+                  >
+                    {error} If you still need help, call Justin using the
+                    support button below.
                   </div>
                 )}
               </div>
@@ -236,25 +258,45 @@ export default function ImpanoLinkAI() {
 
           <footer className="border-t border-pink-100 bg-white p-4 md:px-8">
             <div className="mx-auto max-w-3xl">
-              <div className="flex items-center gap-3 rounded-2xl border-2 border-pink-200 bg-pink-50/50 p-2 transition focus-within:border-pink-500">
+              <form
+                onSubmit={event => {
+                  event.preventDefault()
+                  sendMessage()
+                }}
+                className="flex items-center gap-3 rounded-2xl border-2 border-pink-200 bg-pink-50/50 p-2 transition focus-within:border-pink-500"
+              >
                 <input
                   value={input}
                   onChange={e => setInput(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter') sendMessage()
-                  }}
-                  placeholder="Ask anything about ImpanoLink..."
+                  maxLength={2000}
+                  placeholder="Ask in any language..."
+                  aria-label="Ask ImpanoLink AI"
                   className="min-w-0 flex-1 bg-transparent px-3 py-3 text-sm text-gray-800 outline-none placeholder:text-gray-400"
                 />
 
                 <button
-                  onClick={() => sendMessage()}
+                  type="submit"
                   disabled={!input.trim() || loading}
+                  aria-label="Send message"
                   className="rounded-xl bg-gradient-to-r from-pink-600 to-purple-600 p-3 text-white shadow-lg transition hover:scale-105 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <Send size={19} />
                 </button>
-              </div>
+              </form>
+
+              <a
+                href={`tel:${supportPhone}`}
+                className="mt-3 flex items-center justify-center gap-2 text-sm font-semibold text-pink-700 hover:text-purple-700"
+              >
+                <Phone size={16} />
+                Need personal help? Call Justin: +250 723 083 227
+              </a>
+
+              <p className="mt-2 text-center text-xs leading-5 text-gray-500">
+                Messages are sent to Google Gemini for replies. Do not share
+                passwords, verification codes, or sensitive information. AI
+                responses may be inaccurate.
+              </p>
 
               <p className="mt-3 text-center text-xs text-gray-400">
                 <Lightbulb size={13} className="mr-1 inline" />
