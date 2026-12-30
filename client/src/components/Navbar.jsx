@@ -4,12 +4,12 @@ import { Link, NavLink } from 'react-router-dom'
 import {
   Menu,
   X,
-  Handshake,
   Languages,
   LogIn,
   UserPlus,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import InstallAppButton from './InstallAppButton'
 
 const navItems = [
   { key: 'home', to: '/home' },
@@ -66,9 +66,11 @@ export default function Navbar() {
             onClick={closeMenu}
             className="flex shrink-0 items-center gap-2"
           >
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FF763E] text-black">
-              <Handshake size={23} />
-            </span>
+            <img
+              src="/favicon.svg"
+              alt=""
+              className="h-10 w-10 rounded-xl"
+            />
 
             <span className="text-2xl font-extrabold tracking-tight text-white">
               Impano<span className="text-[#FF763E]">Link</span>
@@ -77,6 +79,8 @@ export default function Navbar() {
 
           {/* DESKTOP ACTIONS */}
           <div className="hidden items-center gap-4 md:flex">
+
+            <InstallAppButton />
 
             <button
               type="button"
@@ -176,6 +180,8 @@ export default function Navbar() {
 ))}
 
             <div className="my-2 border-t border-white/10" />
+
+            <InstallAppButton compact />
 
             <button
               type="button"

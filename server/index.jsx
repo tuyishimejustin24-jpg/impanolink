@@ -44,6 +44,7 @@ const allowedOrigins = (
   .split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);
+allowedOrigins.push("https://localhost");
 
 function formatReactions(reactions, currentUserId) {
   const grouped = new Map();

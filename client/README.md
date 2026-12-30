@@ -2,6 +2,24 @@
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
+## Install ImpanoLink on a phone
+
+The production website can be installed as a PWA on Android and iPhone. On
+Android, open the site in Chrome and choose **Install app** or **Add to Home
+screen**. On iPhone, open it in Safari, tap **Share**, then **Add to Home
+Screen**. The Install app button in the navigation shows these steps.
+
+Android APKs are built by the `Build Android APK` GitHub Actions workflow.
+Each successful workflow run uploads an APK artifact; pushing a version tag
+such as `v1.0.0` also creates a GitHub release downloadable from the Install
+app button. APKs built with the debug signing key may require uninstalling the
+previous version before installing a later build.
+
+For local builds, run `npm run generate:pwa-assets` when the source icon
+changes, then `npm run build` for the PWA or `npm run build:android` followed
+by `npx cap sync android` for Android. The Android build uses the production
+API URL configured in `.env.android`.
+
 Currently, two official plugins are available:
 
 - [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
