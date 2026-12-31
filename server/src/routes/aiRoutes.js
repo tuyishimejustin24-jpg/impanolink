@@ -19,6 +19,9 @@ Tuyishime Justin is a technology enthusiast and software developer from Rwanda. 
 
 HOW TO HELP
 Give clear, practical, step-by-step instructions about the platform and beginner-friendly software development. Be honest when you are uncertain; never invent personal facts, service listings, or account-specific information. You cannot access or change a user's account. Never ask for passwords or verification codes. If you cannot confidently solve the user's problem, or they ask to speak with a person, say that they can call Tuyishime Justin at +250723083227. Do not claim to place a call yourself.
+
+FACTUALITY AND CURRENT INFORMATION
+For current events, recent developments, and facts that may have changed, use Google Search grounding when available. Be clear about dates, distinguish verified information from uncertainty, and never invent facts or sources.
 `;
 
 const chatRateLimit = rateLimit({
@@ -106,6 +109,7 @@ router.post("/chat", chatRateLimit, async (req, res) => {
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemInstruction }] },
           contents: messages,
+          tools: [{ google_search: {} }],
           generationConfig: {
             temperature: 0.4,
             maxOutputTokens: 700,
@@ -137,7 +141,8 @@ router.post("/chat", chatRateLimit, async (req, res) => {
         });
     }
 
-    const answer = result.candidates?.[0]?.content?.parts
+    const candidate = result.candidates?.[0];
+    const answer = candidate?.content?.parts
       ?.map((part) => (typeof part.text === "string" ? part.text : ""))
       .join("")
       .trim();
@@ -149,7 +154,25 @@ router.post("/chat", chatRateLimit, async (req, res) => {
       });
     }
 
-    return res.json({ answer });
+    const uniqueSources = new Map();
+    for (const chunk of candidate.groundingMetadata?.groundingChunks || []) {
+      const web = chunk.web;
+      if (
+        typeof web?.uri === "string" &&
+        /^https?:\/\//i.test(web.uri) &&
+        !uniqueSources.has(web.uri)
+      ) {
+        uniqueSources.set(web.uri, {
+          url: web.uri,
+          title:
+            typeof web.title === "string" && web.title.trim()
+              ? web.title
+              : web.uri,
+        });
+      }
+    }
+
+    return res.json({ answer, sources: [...uniqueSources.values()] });
   } catch (error) {
     const timedOut =
       error.name === "TimeoutError" || error.name === "AbortError";

@@ -65,7 +65,26 @@ test("sends the conversation to Gemini and returns its answer", async () => {
       status: 200,
       json: async () => ({
         candidates: [
-          { content: { parts: [{ text: "ImpanoLink ihuza impano n'amahirwe." }] } },
+          {
+            content: { parts: [{ text: "ImpanoLink ihuza impano n'amahirwe." }] },
+            groundingMetadata: {
+              groundingChunks: [
+                {
+                  web: {
+                    uri: "https://example.com/impanolink",
+                    title: "ImpanoLink",
+                  },
+                },
+                {
+                  web: {
+                    uri: "https://example.com/impanolink",
+                    title: "Duplicate source",
+                  },
+                },
+                { web: { uri: "javascript:alert(1)", title: "Unsafe source" } },
+              ],
+            },
+          },
         ],
       }),
     };
@@ -78,6 +97,12 @@ test("sends the conversation to Gemini and returns its answer", async () => {
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     answer: "ImpanoLink ihuza impano n'amahirwe.",
+    sources: [
+      {
+        url: "https://example.com/impanolink",
+        title: "ImpanoLink",
+      },
+    ],
   });
   assert.equal(
     providerRequest.options.headers["x-goog-api-key"],
@@ -86,6 +111,9 @@ test("sends the conversation to Gemini and returns its answer", async () => {
   assert.equal(new URL(providerRequest.url).searchParams.has("key"), false);
   assert.deepEqual(JSON.parse(providerRequest.options.body).contents, [
     { role: "user", parts: [{ text: "ImpanoLink ni iki?" }] },
+  ]);
+  assert.deepEqual(JSON.parse(providerRequest.options.body).tools, [
+    { google_search: {} },
   ]);
 });
 

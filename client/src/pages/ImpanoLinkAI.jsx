@@ -34,9 +34,22 @@ export default function ImpanoLinkAI() {
     const question = text.trim()
     if (!question || loading) return
 
+    const completedMessages = []
+    for (let index = 0; index < messages.length - 1; index += 1) {
+      if (
+        messages[index].role === 'user' &&
+        messages[index + 1].role === 'ai'
+      ) {
+        completedMessages.push(messages[index], messages[index + 1])
+        index += 1
+      }
+    }
+
     const conversation = [...messages, { role: 'user', text: question }]
-    const history = conversation
-      .slice(-10)
+    const history = [
+      ...completedMessages.slice(-8),
+      conversation[conversation.length - 1],
+    ]
       .map(message => ({
         role: message.role === 'ai' ? 'model' : 'user',
         text: message.text,
@@ -61,7 +74,11 @@ export default function ImpanoLinkAI() {
 
       setMessages(prev => [
         ...prev,
-        { role: 'ai', text: result.answer.trim() },
+        {
+          role: 'ai',
+          text: result.answer.trim(),
+          sources: Array.isArray(result.sources) ? result.sources : [],
+        },
       ])
     } catch (requestError) {
       setError(requestError.message)
@@ -223,6 +240,25 @@ export default function ImpanoLinkAI() {
                       } whitespace-pre-wrap`}
                     >
                       {message.text}
+                      {message.sources?.length > 0 && (
+                        <div className="mt-3 border-t border-pink-200 pt-2 text-xs">
+                          <p className="mb-1 font-semibold">Sources</p>
+                          <ul className="list-inside list-disc space-y-1">
+                            {message.sources.map(source => (
+                              <li key={source.url}>
+                                <a
+                                  href={source.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="break-all underline hover:text-pink-700"
+                                >
+                                  {source.title}
+                                </a>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                     </div>
 
                     {message.role === 'user' && (
