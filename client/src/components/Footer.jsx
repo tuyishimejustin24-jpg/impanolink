@@ -15,9 +15,12 @@ export default function Footer() {
         {/* LEFT SIDE */}
         <div className="flex flex-col justify-between gap-10">
           <div>
-            <h2 className="text-3xl font-extrabold tracking-wide text-orange-500">
-              IMPANOLINK
-            </h2>
+            <div className="flex items-center gap-3">
+              <img src="/favicon.svg" alt="" className="h-11 w-11" />
+              <h2 className="text-3xl font-extrabold tracking-wide text-white">
+                Impano<span className="text-green-400">Link</span>
+              </h2>
+            </div>
 
             <p className="mt-5 text-sm leading-6 text-gray-300">
               Connecting Skills with Opportunities

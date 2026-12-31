@@ -73,7 +73,7 @@ export default function Navbar() {
             />
 
             <span className="text-2xl font-extrabold tracking-tight text-white">
-              Impano<span className="text-[#FF763E]">Link</span>
+              Impano<span className="text-[#00b85a]">Link</span>
             </span>
           </Link>
 

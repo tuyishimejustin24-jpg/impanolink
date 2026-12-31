@@ -107,7 +107,7 @@ export default function ImpanoLinkAI() {
         <aside className="hidden w-72 shrink-0 flex-col bg-gradient-to-b from-pink-600 to-purple-700 p-6 text-white md:flex">
           <div className="flex items-center gap-3">
             <div className="rounded-xl bg-white/20 p-3">
-              <Bot size={28} />
+              <img src="/favicon.svg" alt="" className="h-7 w-7" />
             </div>
             <div>
               <h2 className="text-xl font-extrabold">ImpanoLink</h2>
