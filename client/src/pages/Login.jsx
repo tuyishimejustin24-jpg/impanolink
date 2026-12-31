@@ -16,6 +16,7 @@ export default function Login() {
 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [takingLonger, setTakingLonger] = useState(false);
 
   function handleChange(e) {
     setForm({
@@ -28,6 +29,10 @@ export default function Login() {
     e.preventDefault();
     setError("");
     setLoading(true);
+    const slowLoginTimer = window.setTimeout(
+      () => setTakingLonger(true),
+      5000
+    );
 
     try {
       const result = await apiRequest("/api/auth/login", {
@@ -50,7 +55,9 @@ export default function Login() {
     } catch (requestError) {
       setError(requestError.message);
     } finally {
+      window.clearTimeout(slowLoginTimer);
       setLoading(false);
+      setTakingLonger(false);
     }
   }
 
@@ -118,6 +125,12 @@ export default function Login() {
           >
             {loading ? "Logging In..." : "Login"}
           </button>
+          {loading && takingLonger && (
+            <p role="status" className="text-sm text-slate-300">
+              This is taking longer than usual. Keep this page open while the
+              server responds.
+            </p>
+          )}
         </form>
 
         <p className="mt-6 text-center text-slate-300">

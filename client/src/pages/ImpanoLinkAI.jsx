@@ -21,6 +21,7 @@ export default function ImpanoLinkAI() {
   const [input, setInput] = useState('')
   const [messages, setMessages] = useState([])
   const [loading, setLoading] = useState(false)
+  const [takingLonger, setTakingLonger] = useState(false)
   const [error, setError] = useState('')
 
   const suggestions = [
@@ -60,6 +61,10 @@ export default function ImpanoLinkAI() {
     setInput('')
     setError('')
     setLoading(true)
+    const slowResponseTimer = window.setTimeout(
+      () => setTakingLonger(true),
+      2000
+    )
 
     try {
       const result = await apiRequest('/api/ai/chat', {
@@ -83,7 +88,9 @@ export default function ImpanoLinkAI() {
     } catch (requestError) {
       setError(requestError.message)
     } finally {
+      window.clearTimeout(slowResponseTimer)
       setLoading(false)
+      setTakingLonger(false)
     }
   }
 
@@ -94,10 +101,10 @@ export default function ImpanoLinkAI() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-pink-100 via-white to-purple-100 px-3 py-5 md:px-8">
-      <div className="mx-auto flex min-h-[88vh] max-w-6xl overflow-hidden rounded-3xl border border-pink-100 bg-white shadow-2xl">
+    <div className="h-dvh overflow-hidden bg-gradient-to-br from-pink-100 via-white to-purple-100 p-2 md:p-4">
+      <div className="mx-auto flex h-full min-h-0 max-w-6xl overflow-hidden rounded-3xl border border-pink-100 bg-white shadow-2xl">
 
-        <aside className="hidden w-72 flex-col bg-gradient-to-b from-pink-600 to-purple-700 p-6 text-white md:flex">
+        <aside className="hidden w-72 shrink-0 flex-col bg-gradient-to-b from-pink-600 to-purple-700 p-6 text-white md:flex">
           <div className="flex items-center gap-3">
             <div className="rounded-xl bg-white/20 p-3">
               <Bot size={28} />
@@ -142,7 +149,7 @@ export default function ImpanoLinkAI() {
           </div>
         </aside>
 
-        <main className="flex min-w-0 flex-1 flex-col">
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col">
           <header className="flex items-center justify-between border-b border-pink-100 px-5 py-4 md:px-8">
             <div className="flex items-center gap-3">
               <div className="rounded-xl bg-pink-100 p-3 text-pink-600">
@@ -167,9 +174,9 @@ export default function ImpanoLinkAI() {
             </button>
           </header>
 
-          <section className="flex flex-1 flex-col overflow-y-auto px-4 py-6 md:px-10">
+          <section className="min-h-0 flex flex-1 flex-col overflow-y-auto px-4 py-4 md:px-10 md:py-6">
             {messages.length === 0 ? (
-              <div className="m-auto w-full max-w-2xl py-8 text-center">
+              <div className="m-auto w-full max-w-2xl py-4 text-center">
                 <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-br from-pink-500 to-purple-600 text-white shadow-xl shadow-pink-200">
                   <Sparkles size={38} />
                 </div>
@@ -275,7 +282,9 @@ export default function ImpanoLinkAI() {
                     className="flex items-center gap-3 text-sm text-pink-600"
                   >
                     <Bot size={22} />
-                    ImpanoLink AI is thinking...
+                    {takingLonger
+                      ? 'This is taking longer than usual. I am preparing a concise answer...'
+                      : 'ImpanoLink AI is thinking...'}
                   </div>
                 )}
 

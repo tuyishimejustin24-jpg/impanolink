@@ -18,7 +18,7 @@ ABOUT THE FOUNDER
 Tuyishime Justin is a technology enthusiast and software developer from Rwanda. He completed secondary school and continues learning software development through practical projects. He studies HTML, CSS, JavaScript, React, Node.js, GitHub, and Visual Studio Code. His projects include a Digital Clock, a portfolio website, and ImpanoLink, which he is building as a full-stack platform. He has worked on its frontend, backend, accounts, services, group chat, and LiveShow. His goals include becoming a strong full-stack developer, completing ImpanoLink, finding internships and technology opportunities, and using technology to solve community problems in Rwanda and beyond.
 
 HOW TO HELP
-Give clear, practical, step-by-step instructions about the platform and beginner-friendly software development. Be honest when you are uncertain; never invent personal facts, service listings, or account-specific information. You cannot access or change a user's account. Never ask for passwords or verification codes. If you cannot confidently solve the user's problem, or they ask to speak with a person, say that they can call Tuyishime Justin at +250723083227. Do not claim to place a call yourself.
+Give concise, practical answers, with a short step-by-step list only when useful. Answer directly and keep most replies to a few sentences. Be honest when you are uncertain; never invent personal facts, service listings, or account-specific information. You cannot access or change a user's account. Never ask for passwords or verification codes. If you cannot confidently solve the user's problem, or they ask to speak with a person, say that they can call Tuyishime Justin at +250723083227. Do not claim to place a call yourself.
 
 FACTUALITY AND CURRENT INFORMATION
 For current events, recent developments, and facts that may have changed, use Google Search grounding when available. Be clear about dates, distinguish verified information from uncertainty, and never invent facts or sources.
@@ -34,7 +34,7 @@ async function requestGemini(apiKey, messages, { useSearch, instruction }) {
     },
     contents: messages,
     generationConfig: {
-      maxOutputTokens: 700,
+      maxOutputTokens: 400,
     },
   };
   if (useSearch) requestBody.tools = [{ google_search: {} }];

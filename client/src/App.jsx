@@ -30,6 +30,7 @@ const Status = lazy(() => import('./pages/Status'))
 
 function MainLayout() {
   const location = useLocation()
+  const immersivePage = location.pathname === '/impanolink-ai'
 
   useEffect(() => {
     if (location.hash) {
@@ -47,14 +48,18 @@ function MainLayout() {
   }, [location.pathname, location.hash])
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#101c35] text-slate-100">
-      <Navbar />
+    <div
+      className={`flex flex-col bg-[#101c35] text-slate-100 ${
+        immersivePage ? 'h-dvh overflow-hidden' : 'min-h-screen'
+      }`}
+    >
+      {!immersivePage && <Navbar />}
 
-      <div className="flex-1">
+      <div className={immersivePage ? 'min-h-0 flex-1' : 'flex-1'}>
         <Outlet />
       </div>
 
-      {location.pathname !== '/contact' && <Footer />}
+      {location.pathname !== '/contact' && !immersivePage && <Footer />}
     </div>
   )
 }
