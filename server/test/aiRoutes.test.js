@@ -65,26 +65,7 @@ test("sends the conversation to Gemini and returns its answer", async () => {
       status: 200,
       json: async () => ({
         candidates: [
-          {
-            content: { parts: [{ text: "ImpanoLink ihuza impano n'amahirwe." }] },
-            groundingMetadata: {
-              groundingChunks: [
-                {
-                  web: {
-                    uri: "https://example.com/impanolink",
-                    title: "ImpanoLink",
-                  },
-                },
-                {
-                  web: {
-                    uri: "https://example.com/impanolink",
-                    title: "Duplicate source",
-                  },
-                },
-                { web: { uri: "javascript:alert(1)", title: "Unsafe source" } },
-              ],
-            },
-          },
+          { content: { parts: [{ text: "ImpanoLink ihuza impano n'amahirwe." }] } },
         ],
       }),
     };
@@ -97,12 +78,7 @@ test("sends the conversation to Gemini and returns its answer", async () => {
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     answer: "ImpanoLink ihuza impano n'amahirwe.",
-    sources: [
-      {
-        url: "https://example.com/impanolink",
-        title: "ImpanoLink",
-      },
-    ],
+    sources: [],
   });
   assert.equal(
     providerRequest.options.headers["x-goog-api-key"],
@@ -116,9 +92,99 @@ test("sends the conversation to Gemini and returns its answer", async () => {
   assert.deepEqual(JSON.parse(providerRequest.options.body).contents, [
     { role: "user", parts: [{ text: "ImpanoLink ni iki?" }] },
   ]);
+  assert.equal(JSON.parse(providerRequest.options.body).tools, undefined);
+});
+
+test("uses Google Search for current questions and returns safe, unique sources", async () => {
+  let providerRequest;
+  global.fetch = async (url, options) => {
+    providerRequest = { url, options };
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [
+          {
+            content: { parts: [{ text: "Dore amakuru mashya." }] },
+            groundingMetadata: {
+              groundingChunks: [
+                {
+                  web: {
+                    uri: "https://example.com/news",
+                    title: "News source",
+                  },
+                },
+                {
+                  web: {
+                    uri: "https://example.com/news",
+                    title: "Duplicate source",
+                  },
+                },
+                { web: { uri: "javascript:alert(1)", title: "Unsafe source" } },
+              ],
+            },
+          },
+        ],
+      }),
+    };
+  };
+
+  const response = await postChat([
+    { role: "user", text: "Amakuru mashya ni ayahe?" },
+  ]);
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    answer: "Dore amakuru mashya.",
+    sources: [{ url: "https://example.com/news", title: "News source" }],
+  });
   assert.deepEqual(JSON.parse(providerRequest.options.body).tools, [
     { google_search: {} },
   ]);
+});
+
+test("retries current questions without Search when grounding is rate-limited", async () => {
+  const providerRequests = [];
+  global.fetch = async (url, options) => {
+    providerRequests.push({ url, options });
+    if (providerRequests.length === 1) {
+      return {
+        ok: false,
+        status: 429,
+        json: async () => ({ error: { message: "Grounding quota exceeded." } }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [
+          { content: { parts: [{ text: "Nshobora gutanga amakuru rusange." }] } },
+        ],
+      }),
+    };
+  };
+
+  const response = await postChat([
+    { role: "user", text: "Amakuru y'uyu munsi ni ayahe?" },
+  ]);
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    answer: "Nshobora gutanga amakuru rusange.",
+    sources: [],
+  });
+  assert.equal(providerRequests.length, 2);
+  assert.deepEqual(
+    JSON.parse(providerRequests[0].options.body).tools,
+    [{ google_search: {} }]
+  );
+  const fallbackBody = JSON.parse(providerRequests[1].options.body);
+  assert.equal(fallbackBody.tools, undefined);
+  assert.match(
+    fallbackBody.systemInstruction.parts[0].text,
+    /do not claim to have verified current information/i
+  );
 });
 
 test("reports an unconfigured AI service instead of silently using canned replies", async () => {

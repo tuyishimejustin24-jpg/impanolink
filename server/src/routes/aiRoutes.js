@@ -24,6 +24,44 @@ FACTUALITY AND CURRENT INFORMATION
 For current events, recent developments, and facts that may have changed, use Google Search grounding when available. Be clear about dates, distinguish verified information from uncertainty, and never invent facts or sources.
 `;
 
+const currentInformationPattern =
+  /\b(today|currently|current|latest|recent|news|weather|right now|this week|this month|this year|live|price|score)\b|amakuru|uyu\s+munsi|ibigezweho|ubu|habari|leo|sasa|actualité|aujourd'hui|maintenant/i;
+
+async function requestGemini(apiKey, messages, { useSearch, instruction }) {
+  const requestBody = {
+    systemInstruction: {
+      parts: [{ text: instruction || systemInstruction }],
+    },
+    contents: messages,
+    generationConfig: {
+      maxOutputTokens: 700,
+    },
+  };
+  if (useSearch) requestBody.tools = [{ google_search: {} }];
+
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body: JSON.stringify(requestBody),
+      signal: AbortSignal.timeout(25000),
+    }
+  );
+
+  let result = null;
+  try {
+    result = await response.json();
+  } catch {
+    // The caller handles a non-JSON provider response as an invalid response.
+  }
+
+  return { response, result };
+}
+
 const chatRateLimit = rateLimit({
   windowMs: 60 * 1000,
   limit: 10,
@@ -98,30 +136,30 @@ router.post("/chat", chatRateLimit, async (req, res) => {
   }
 
   try {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemInstruction }] },
-          contents: messages,
-          tools: [{ google_search: {} }],
-          generationConfig: {
-            maxOutputTokens: 700,
-          },
-        }),
-        signal: AbortSignal.timeout(25000),
-      }
-    );
+    const latestMessage = messages[messages.length - 1];
+    const latestText = latestMessage.parts
+      .map((part) => part.text)
+      .join(" ");
+    const useSearch = currentInformationPattern.test(latestText);
+    let { response, result } = await requestGemini(apiKey, messages, {
+      useSearch,
+    });
 
-    let result;
-    try {
-      result = await response.json();
-    } catch {
+    if (response.status === 429 && useSearch) {
+      console.warn(
+        "Gemini Search grounding was rate-limited; retrying without live search."
+      );
+      const fallbackInstruction = `${systemInstruction}
+
+LIVE SEARCH LIMITATION
+Live web search was unavailable for this response. Do not claim to have verified current information, and do not invent recent facts, dates, or sources. If useful, give general background and clearly say that current details could not be checked.`;
+      ({ response, result } = await requestGemini(apiKey, messages, {
+        useSearch: false,
+        instruction: fallbackInstruction,
+      }));
+    }
+
+    if (!result) {
       console.error("Gemini returned an invalid response.");
       return res.status(502).json({
         error: "ImpanoLink AI returned an invalid response. Please try again.",
@@ -135,7 +173,7 @@ router.post("/chat", chatRateLimit, async (req, res) => {
         .json({
           error:
             response.status === 429
-              ? "ImpanoLink AI is busy. Please wait and try again."
+              ? "The AI service has reached its request limit. Please try again later."
               : "ImpanoLink AI is temporarily unavailable. Please try again.",
         });
     }
