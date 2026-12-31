@@ -5,7 +5,7 @@ const router = express.Router();
 const MAX_MESSAGES = 10;
 const MAX_MESSAGE_LENGTH = 4000;
 const MAX_CONVERSATION_LENGTH = 18000;
-const GEMINI_MODEL = "gemini-2.5-flash";
+const GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 const systemInstruction = `
 You are ImpanoLink AI, a friendly guide for the ImpanoLink platform and its founder.
@@ -111,7 +111,6 @@ router.post("/chat", chatRateLimit, async (req, res) => {
           contents: messages,
           tools: [{ google_search: {} }],
           generationConfig: {
-            temperature: 0.4,
             maxOutputTokens: 700,
           },
         }),

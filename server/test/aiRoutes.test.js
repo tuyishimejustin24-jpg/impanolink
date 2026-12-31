@@ -108,6 +108,10 @@ test("sends the conversation to Gemini and returns its answer", async () => {
     providerRequest.options.headers["x-goog-api-key"],
     "test-gemini-key"
   );
+  assert.equal(
+    new URL(providerRequest.url).pathname,
+    "/v1beta/models/gemini-3.5-flash-lite:generateContent"
+  );
   assert.equal(new URL(providerRequest.url).searchParams.has("key"), false);
   assert.deepEqual(JSON.parse(providerRequest.options.body).contents, [
     { role: "user", parts: [{ text: "ImpanoLink ni iki?" }] },
